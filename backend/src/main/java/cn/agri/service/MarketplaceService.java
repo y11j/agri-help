@@ -1,0 +1,216 @@
+package cn.agri.service;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.*;
+
+import static cn.agri.common.Rules.*;
+
+@Service
+public class MarketplaceService {
+    private final JdbcTemplate db;
+    private final UserService users;
+    private final ProductService products;
+    private final MarketplaceProfiles profiles;
+    private final MarketplaceInbox inbox;
+
+    public MarketplaceService(JdbcTemplate db, UserService users, ProductService products,
+                              MarketplaceProfiles profiles, MarketplaceInbox inbox) {
+        this.db = db;
+        this.users = users;
+        this.products = products;
+        this.profiles = profiles;
+        this.inbox = inbox;
+    }
+
+    public Map<String, Object> average(String name, String unit, Long exclude) {
+        check(!name.isBlank() && name.length() <= 100 && !unit.isBlank() && unit.length() <= 10,
+                "请填写有效商品名称和计量单位");
+        return db.queryForMap("""
+                SELECT ROUND(AVG(p.price),2) average,COUNT(*) samples
+                FROM products p JOIN users u ON u.id=p.owner_id JOIN categories c ON c.id=p.category_id
+                WHERE p.name=? AND p.unit=? AND p.id<>? AND p.status='APPROVED'
+                  AND p.supply_date>=CURRENT_DATE AND u.enabled=1 AND c.enabled=1
+                """, name.trim(), unit.trim(), exclude == null ? 0L : exclude);
+    }
+
+    public Map<String, Object> farmer(long farmerId) {
+        Map<String, Object> user = users.current(farmerId);
+        check(user.get("role").equals("FARMER"), "该账号不是农户");
+        Map<String, Object> result = params("id", farmerId, "name", user.get("name"), "username", user.get("username"));
+        result.putAll(profiles.get(farmerId));
+        result.put("posts", db.queryForList("""
+                SELECT id,body,created_at FROM marketplace_posts WHERE farmer_id=? ORDER BY id DESC LIMIT 50
+                """, farmerId));
+        return result;
+    }
+
+    public void post(Map<String, Object> actor, String authorBody) {
+        role(actor, "FARMER");
+        db.update("INSERT INTO marketplace_posts(farmer_id,body) VALUES (?,?)",
+                id(actor, "id"), text(params("正文", authorBody), "正文", 1500));
+    }
+
+    public List<Map<String, Object>> demands(Map<String, Object> actor, String scope, long before, String keyword) {
+        check(keyword.length() <= 100, "搜索词不能超过100字");
+        String select = """
+                SELECT d.id,d.buyer_id,d.category_id,d.name,d.quantity,d.unit,d.deadline,d.description,d.status,
+                       d.created_at,u.username,u.name buyer_name,c.name category_name,%s review_comment FROM marketplace_demands d
+                JOIN users u ON u.id=d.buyer_id JOIN categories c ON c.id=d.category_id
+                WHERE d.id<? AND (?='' OR LOCATE(?,d.name)>0 OR LOCATE(?,d.description)>0)
+                """;
+        String tail = " ORDER BY d.id DESC LIMIT 30";
+        return switch (scope) {
+            case "mine" -> {
+                role(actor, "BUYER");
+                yield db.queryForList(select.formatted("d.review_comment") + " AND d.buyer_id=?" + tail,
+                        before, keyword, keyword, keyword, id(actor, "id"));
+            }
+            case "review" -> {
+                role(actor, "ADMIN");
+                yield db.queryForList(select.formatted("d.review_comment") + " AND d.status='PENDING'" + tail,
+                        before, keyword, keyword, keyword);
+            }
+            default -> db.queryForList(select.formatted("''") + """
+                    AND d.status='APPROVED' AND d.deadline>=CURRENT_DATE AND u.enabled=1 AND c.enabled=1
+                    """ + tail, before, keyword, keyword, keyword);
+        };
+    }
+
+    public Map<String, Object> demandDetail(Map<String, Object> actor, long demandId) {
+        Map<String, Object> demand = db.queryForList("""
+                SELECT d.*,u.username,u.name buyer_name,c.name category_name,
+                       CASE WHEN d.status='APPROVED' AND d.deadline>=CURRENT_DATE AND u.enabled=1 AND c.enabled=1
+                            THEN 1 ELSE 0 END publicly_visible
+                FROM marketplace_demands d JOIN users u ON u.id=d.buyer_id
+                JOIN categories c ON c.id=d.category_id WHERE d.id=?
+                """, demandId).stream().findFirst().orElse(null);
+        found(demand);
+        boolean privileged = actor != null && ("ADMIN".equals(actor.get("role")) || id(actor, "id") == id(demand, "buyer_id"));
+        allowed(privileged || id(demand, "publicly_visible") == 1);
+        demand.remove("publicly_visible");
+        if (!privileged) demand.remove("review_comment");
+        return demand;
+    }
+
+    public List<Map<String, Object>> shareableProducts(Map<String, Object> actor, long peer, String name) {
+        long uid = chatUser(actor);
+        chatPeer(actor, peer);
+        long farmer = actor.get("role").equals("FARMER") ? uid : peer;
+        check(name.length() <= 100, "商品名称过长");
+        return db.queryForList("""
+                SELECT p.id,p.name FROM products p JOIN categories c ON c.id=p.category_id
+                WHERE p.owner_id=? AND p.status='APPROVED' AND p.supply_date>=CURRENT_DATE
+                AND c.enabled=1 AND (?='' OR LOCATE(?,p.name)>0) ORDER BY p.id DESC LIMIT 50
+                """, farmer, name.trim(), name.trim());
+    }
+
+    @Transactional
+    public long demand(Map<String, Object> actor, Map<String, Object> input) {
+        role(actor, "BUYER");
+        String name = text(input, "name", 100);
+        String unit = text(input, "unit", 10);
+        String description = text(input, "description", 1500);
+        LocalDate deadline = date(text(input, "deadline", 10));
+        check(!deadline.isBefore(LocalDate.now()), "采购截止日期不能早于今天");
+        long category = positiveId(input, "category_id");
+        check(db.queryForObject("SELECT COUNT(*) FROM categories WHERE id=? AND enabled=1", Integer.class, category) == 1,
+                "分类不存在或已停用");
+        Object[] values = {id(actor, "id"), category, name, number(input, "quantity", false), unit, deadline, description};
+        GeneratedKeyHolder key = new GeneratedKeyHolder();
+        db.update(connection -> {
+            var statement = connection.prepareStatement("""
+                    INSERT INTO marketplace_demands(buyer_id,category_id,name,quantity,unit,deadline,description)
+                    VALUES (?,?,?,?,?,?,?)
+                    """, Statement.RETURN_GENERATED_KEYS);
+            for (int i = 0; i < values.length; i++) statement.setObject(i + 1, values[i]);
+            return statement;
+        }, key);
+        long demandId = Objects.requireNonNull(key.getKey()).longValue();
+        inbox.sendToAdmins("DEMAND", demandId, "待审核采购需求：" + name);
+        return demandId;
+    }
+
+    @Transactional
+    public void reviewDemand(Map<String, Object> actor, long demandId, Map<String, Object> input) {
+        role(actor, "ADMIN");
+        String result = text(input, "result", 20);
+        check(List.of("APPROVED", "REJECTED").contains(result), "审核结果无效");
+        String comment = text(input, "comment", 500);
+        int updated = db.update("""
+                UPDATE marketplace_demands SET status=?,review_comment=? WHERE id=? AND status='PENDING'
+                """, result, comment, demandId);
+        check(updated == 1, "需求不存在或已审核");
+        Map<String, Object> demand = db.queryForMap("SELECT buyer_id,name FROM marketplace_demands WHERE id=?", demandId);
+        inbox.send(id(demand, "buyer_id"), "DEMAND", demandId,
+                (result.equals("APPROVED") ? "采购需求审核通过：" : "采购需求审核驳回：") + demand.get("name"));
+    }
+
+    public List<Map<String, Object>> conversations(Map<String, Object> actor) {
+        long uid = chatUser(actor);
+        return db.queryForList("""
+                SELECT u.id,u.name,u.username,MAX(m.id) last_message
+                FROM marketplace_messages m JOIN users u ON u.id=CASE WHEN m.sender_id=? THEN m.recipient_id ELSE m.sender_id END
+                WHERE (m.sender_id=? OR m.recipient_id=?) AND u.enabled=1
+                GROUP BY u.id,u.name,u.username ORDER BY last_message DESC
+                """, uid, uid, uid);
+    }
+
+    public List<Map<String, Object>> messages(Map<String, Object> actor, long peer, long before) {
+        long uid = chatUser(actor);
+        chatPeer(actor, peer);
+        return db.queryForList("""
+                SELECT recent.*,p.name product_name FROM (
+                  SELECT id,sender_id,body,product_id,created_at FROM marketplace_messages
+                  WHERE id<? AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))
+                  ORDER BY id DESC LIMIT 50
+                ) recent LEFT JOIN products p ON p.id=recent.product_id ORDER BY recent.id
+                """, before, uid, peer, peer, uid);
+    }
+
+    @Transactional
+    public void message(Map<String, Object> actor, long peer, Map<String, Object> input) {
+        long uid = chatUser(actor);
+        Map<String, Object> other = chatPeer(actor, peer);
+        String body = Objects.toString(input.get("body"), "").trim();
+        Long productId = input.get("product_id") == null ? null : positiveId(input, "product_id");
+        check(body.length() <= 1000 && (!body.isEmpty() || productId != null), "请填写消息或添加商品链接");
+        if (productId != null) {
+            Map<String, Object> product = products.detail(productId, actor);
+            products.checkPublic(product);
+            long farmer = actor.get("role").equals("FARMER") ? uid : id(other, "id");
+            allowed(id(product, "owner_id") == farmer);
+        }
+        db.update("""
+                INSERT INTO marketplace_messages(sender_id,recipient_id,body,product_id) VALUES (?,?,?,?)
+                """, uid, peer, body, productId);
+        inbox.send(peer, "CHAT", uid, actor.get("name") + " 发来一条私聊消息");
+    }
+
+    private Map<String, Object> chatPeer(Map<String, Object> actor, long peer) {
+        Map<String, Object> other = users.current(peer);
+        String expected = actor.get("role").equals("FARMER") ? "BUYER" : "FARMER";
+        allowed(expected.equals(other.get("role")));
+        return other;
+    }
+
+    private static long chatUser(Map<String, Object> actor) {
+        allowed(List.of("FARMER", "BUYER").contains(actor.get("role")));
+        return id(actor, "id");
+    }
+
+    private static long positiveId(Map<String, Object> input, String field) {
+        try {
+            long value = Long.parseLong(text(input, field, 19));
+            check(value > 0, "记录编号无效");
+            return value;
+        } catch (NumberFormatException e) {
+            throw new cn.agri.common.BusinessException(400, "记录编号无效");
+        }
+    }
+}
