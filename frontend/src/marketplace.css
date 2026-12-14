@@ -1,0 +1,78 @@
+.marketplace-desk .panel {
+  margin-bottom: .8rem;
+}
+.marketplace-entry p {
+  overflow-wrap: anywhere;
+}
+.marketplace-entry .section-heading {
+  margin: 0;
+}
+.marketplace-entry h2, .chat-thread h2 {
+  font-size: 1.15rem;
+}
+.inbox-entry {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .8rem;
+  text-align: left;
+}
+.inbox-entry.unread {
+  border-inline-start: 4px solid #276645;
+  font-weight: 600;
+}
+.market-error {
+  color: #a22f25;
+}
+.chat-layout {
+  display: grid;
+  grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr);
+  gap: 1rem;
+}
+.chat-contacts {
+  align-self: start;
+  display: grid;
+  gap: .5rem;
+}
+.chat-messages {
+  display: grid;
+  gap: .5rem;
+  max-height: 24rem;
+  overflow: auto;
+  padding: .5rem 0;
+}
+.chat-messages article {
+  background: #f0f4ef;
+  max-width: min(85%, 36rem);
+  justify-self: start;
+  padding: .65rem .8rem;
+  border-radius: .65rem;
+  overflow-wrap: anywhere;
+}
+.chat-messages article.mine-message {
+  background: #e1efdf;
+  justify-self: end;
+}
+.chat-messages article p {
+  margin: .35rem 0;
+}
+.focused-application {
+  outline: 2px solid #527e54;
+  outline-offset: -2px;
+}
+.product-publisher {
+  display: block;
+  padding-inline: 0;
+  margin-top: .3rem;
+  text-align: left;
+}
+.recommendation-label {
+  color: #2d6645;
+  font-size: .8rem;
+}
+@media (max-width: 700px) {
+  .chat-layout { grid-template-columns: 1fr; }
+  .chat-contacts { display: flex; flex-wrap: wrap; }
+  .inbox-entry { flex-wrap: wrap; }
+}
