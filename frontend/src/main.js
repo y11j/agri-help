@@ -5,4 +5,5 @@ import './refinements.css';
 import './homepage.css';
 import './subpages.css';
 import './theme.css';
+import './organic.css';
 createApp(App).mount('#app');
