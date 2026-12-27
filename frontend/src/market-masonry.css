@@ -1,0 +1,70 @@
+/* Only the market adopts the supplied masonry reference. The shared UI stays green. */
+.workspace .market-page { --market-ink:#1a1a2e; --market-muted:#666673; --market-line:#e8e8e8; max-width:1440px; margin-inline:auto; font-family:Inter,system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif; }
+.workspace .market-page .workspace-catalog { background:#f5f5f5; padding:16px; border:0; border-radius:8px; }
+.workspace .market-page .workspace-catalog-title { padding:8px 0 24px; gap:16px; }
+.workspace .market-page .workspace-catalog-title h1 { font:700 32px/1.2 Inter,system-ui,sans-serif; letter-spacing:-.01em; color:var(--market-ink); }
+.workspace .market-page .workspace-catalog-title > button { color:#234b36; border-radius:999px; padding:8px 16px; background:white; }
+.workspace .market-page .catalog-tabs { gap:8px; padding:0 0 16px; border:0; }
+.workspace .market-page .catalog-tabs button { height:36px; padding:0 16px; background:#fff; border:1px solid var(--market-line); border-radius:999px; font-size:13px; color:var(--market-ink); }
+.workspace .market-page .catalog-tabs button.selected { background:var(--market-ink); border-color:var(--market-ink); color:#fff; border-radius:999px; }
+.workspace .market-page .catalog-search { height:40px; min-height:40px; max-width:700px; background:#fff; border:1px solid var(--market-line); border-radius:12px; margin:0 0 16px; overflow:hidden; }
+.workspace .market-page .catalog-search > .search-icon { width:16px; height:16px; margin-left:14px; color:var(--market-muted); flex-shrink:0; }
+.workspace .market-page .catalog-search input { font-size:13px; height:38px; border:0; outline:0; padding:0 12px; min-width:0; background:transparent; }
+.workspace .market-page .catalog-search:focus-within { border-color:var(--market-ink); box-shadow:0 0 0 2px #1a1a2e1f; }
+.workspace .market-page .catalog-search > button { min-height:40px; padding:0 16px; border:0; border-radius:0; background:#234b36; color:white; font-size:13px; }
+.workspace .market-page .catalog-search > button .search-icon { display:none; }
+.workspace .market-page .market-filter-row { position:sticky; top:8px; z-index:5; background:#f5f5f5f5; padding-block:8px; margin-bottom:16px; }
+.workspace .market-page .catalog-filters { display:flex; flex-wrap:nowrap; gap:8px; align-items:center; overflow-x:auto; scrollbar-width:thin; margin:0; border:0; padding:0 0 4px; }
+.workspace .market-page .catalog-filters > * { flex-shrink:0; }
+.workspace .market-page .catalog-filters input,.workspace .market-page .catalog-filters select,.workspace .market-page .catalog-price summary { height:36px; font-size:13px; font-weight:500; padding:0 16px; border:1px solid var(--market-line); border-radius:999px; background:#fff; color:var(--market-ink); max-width:160px; margin:0; }
+.workspace .market-page .catalog-filters > input { width:140px; }
+.workspace .market-page .catalog-filters > select:last-child { margin-left:auto; }
+.workspace .market-page .catalog-price summary { display:flex; align-items:center; gap:8px; list-style:none; cursor:pointer; }
+.workspace .market-page .catalog-price summary::after { content:'⌄'; }
+.workspace .market-page .catalog-price summary::-webkit-details-marker { display:none; }
+.workspace .market-page .catalog-filters select:hover,.workspace .market-page .catalog-price summary:hover { border-color:var(--market-ink); }
+.workspace .market-page .catalog-filters .available-filter { display:flex; align-items:center; gap:8px; height:36px; padding:0 16px; border:1px solid var(--market-line); border-radius:999px; background:white; font-size:13px; color:var(--market-ink); white-space:nowrap; }
+.workspace .market-page .available-filter input { width:14px; height:14px; padding:0; accent-color:var(--market-ink); }
+.workspace .market-page .available-filter:has(input:checked) { background:var(--market-ink); border-color:var(--market-ink); color:white; }
+.workspace .market-page .market-price-fields { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:12px 0 4px; }
+.workspace .market-page .market-price-fields input { width:110px; height:36px; padding:0 12px; border:1px solid var(--market-line); border-radius:12px; font-size:13px; background:white; }
+.workspace .market-page .market-price-fields button { font-size:13px; height:36px; border-radius:999px; padding:0 16px; background:var(--market-ink); border:0; color:white; }
+.workspace .market-page .catalog-filters input:focus,.workspace .market-page .catalog-filters select:focus,.workspace .market-page .market-price-fields input:focus { outline:2px solid #1a1a2e1f; outline-offset:1px; border-color:var(--market-ink); }
+.workspace .market-page .market-masonry { display:block; columns:2; column-gap:16px; padding:0; }
+.workspace .market-page .masonry-card { display:block; break-inside:avoid; width:100%; margin:0 0 16px; padding:16px; border:1px solid var(--market-line); border-radius:16px; background:#fff; box-shadow:none; overflow:hidden; }
+.workspace .market-page .masonry-card:hover { transform:none; box-shadow:none; background:white; }
+.workspace .market-page .masonry-card .product-image { display:block; position:relative; height:auto; min-height:0; max-height:none; width:100%; aspect-ratio:auto; padding:0; margin:0; border:0; border-radius:12px; overflow:hidden; background:#f5f5f5; }
+.workspace .market-page .masonry-card .product-image img { position:static; display:block; width:100%; height:auto; max-height:none; object-fit:contain; transform:none; transition:transform 400ms ease-out; }
+.workspace .market-page .masonry-card .product-image::after { content:''; position:absolute; inset:0; background:#000; opacity:0; pointer-events:none; transition:opacity 400ms ease-out; }
+.workspace .market-page .masonry-card .product-image:hover img { transform:scale(1.05); }
+.workspace .market-page .masonry-card .product-image:hover::after { opacity:.04; }
+.workspace .market-page .masonry-card .sample-photo { display:block; position:static; aspect-ratio:3/4; }
+.workspace .market-page .masonry-card .crop-icon { display:block; padding:24px 0; font-size:48px; }
+.workspace .market-page .masonry-card .illustration-label { position:static; display:block; padding-bottom:16px; font-size:10px; }
+.workspace .market-page .masonry-card-body { padding:12px 0 0; }
+.workspace .market-page .masonry-card h3 { margin:0; }
+.workspace .market-page .masonry-card .title-button { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; width:100%; text-align:left; padding:0; border:0; background:transparent; font:600 15px/1.3 Inter,system-ui,sans-serif; color:var(--market-ink); border-radius:0; }
+.workspace .market-page .masonry-origin { margin:6px 0 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--market-muted); font-size:13px; line-height:1.55; }
+.workspace .market-page .masonry-card-footer { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:2px 6px; }
+.workspace .market-page .masonry-card-footer strong { color:#234b36; font-size:18px; line-height:1.5; font-weight:600; font-variant-numeric:tabular-nums; }
+.workspace .market-page .masonry-card-footer small { font-size:11px; font-weight:400; margin-left:2px; color:var(--market-muted); }
+.workspace .market-page .masonry-card-footer > span { color:var(--market-muted); font-size:12px; white-space:nowrap; }
+.workspace .market-page .market-feed-footer { display:flex; justify-content:center; align-items:center; flex-direction:column; gap:12px; padding:24px 0; font-size:13px; color:var(--market-muted); }
+.workspace .market-page .market-feed-footer p { margin:0; color:#a63945; }
+.workspace .market-page .market-feed-footer button { background:white; border:1px solid var(--market-line); border-radius:999px; padding:8px 24px; color:var(--market-ink); }
+.workspace .market-page button:focus-visible { outline:2px solid #234b36; outline-offset:3px; }
+@media(min-width:768px) { .workspace .market-page .market-masonry { columns:3; } }
+@media(min-width:1024px) { .workspace .market-page .market-masonry { columns:4; } }
+@media(min-width:1280px) { .workspace .market-page .market-masonry { columns:5; } }
+@media(max-width:600px) {
+  .workspace .market-page .workspace-catalog { padding:16px; }
+  .workspace .market-page .workspace-catalog-title h1 { font-size:24px; }
+  .workspace .market-page .workspace-catalog-title { flex-wrap:wrap; padding-bottom:16px; }
+  .workspace .market-page .masonry-card { padding:10px; }
+  .workspace .market-page .masonry-card-footer strong { font-size:16px; }
+  .workspace .market-page .catalog-search input { width:100px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .workspace .market-page .masonry-card .product-image img,.workspace .market-page .masonry-card .product-image::after { transition:none; }
+  .workspace .market-page .masonry-card .product-image:hover img { transform:none; }
+}

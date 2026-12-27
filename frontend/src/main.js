@@ -5,5 +5,5 @@ import './refinements.css';
 import './homepage.css';
 import './subpages.css';
 import './theme.css';
-import './cottage.css';
+import './market-masonry.css';
 createApp(App).mount('#app');
