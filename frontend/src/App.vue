@@ -200,7 +200,7 @@ export default {
 
 </script>
 <template>
-<div class="app-layout workspace organic-theme" :class="{ 'is-home': page === 'home' }" v-cloak>
+<div class="app-layout workspace cottage-theme" :class="{ 'is-home': page === 'home' }" v-cloak>
 <SideNavigation :user="user" :page="page" :unread="unread" :roles="roles"
   @navigate="navigate" @farmer="openFarmer" @login="openAuth" @logout="logout"/>
 <main>
