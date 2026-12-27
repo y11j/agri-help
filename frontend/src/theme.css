@@ -1,0 +1,234 @@
+/* Shared visual system: straight tab indicators, restrained corners, field green. */
+:root { --green: #234b36; --ink: #203a2c; --paper: #f3f5ef; --line: #dfe6d9; --muted: #6b786a; --yellow: #edc85b; }
+.workspace { --green: #234b36; --ink: #203a2c; --paper: #f3f5ef; --line: #dfe6d9; --muted: #6b786a; background: var(--paper); }
+.workspace .home-icon { width: 20px; height: 20px; flex: 0 0 auto; vertical-align: middle; }
+.workspace button { border-radius: 3px; }
+.workspace input,.workspace select,.workspace textarea { border-radius: 3px; }
+.workspace input[type='checkbox'],.workspace input[type='radio'] { accent-color: var(--green); }
+.workspace input[type='checkbox'] { border-radius: 0; }
+.workspace .primary { background: var(--green); border-color: var(--green); color: #fffef5; }
+.workspace .primary:hover { background: #193d29; }
+.workspace .outline { color: #3c603f; border-color: #c2d0b8; background: transparent; }
+.workspace .outline:hover { background: #ecf2e4; }
+.workspace .text-btn { color: #547449; }
+.workspace .workspace-sidebar { background: #214532; padding-inline: 12px; }
+.workspace .workspace-brand,.workspace.is-home .workspace-brand { white-space: nowrap; font-size: 27px; padding: 0 9px; gap: 10px; margin-bottom: 30px; }
+.workspace .workspace-brand > .home-icon { width: 29px; height: 34px; color: var(--yellow); }
+.workspace .workspace-sidebar nav { gap: 4px; }
+.workspace .workspace-sidebar nav button { border-radius: 0; border-left: 3px solid transparent; min-height: 43px; padding: 9px 15px; gap: 12px; font-size: 14px; }
+.workspace .workspace-sidebar nav button.active { background: #355d40; border-left-color: var(--yellow); color: #fffdf1; }
+.workspace .workspace-sidebar nav button:hover { background: #31573d; }
+.workspace .workspace-sidebar nav button > .home-icon { width: 20px; height: 20px; opacity: .9; }
+.workspace .workspace-nav-label { margin: 14px 4px 9px; padding: 17px 12px 0; font-size: 10px; letter-spacing: 2px; color: #b4c7aa; }
+.workspace .nav-unread { border-radius: 3px; font-size: 10px; padding: 0 5px; }
+.workspace .workspace-topbar,.workspace.is-home .workspace-topbar { height: 64px; padding-inline: clamp(16px,2.4vw,36px); background: #f8faf4; border-bottom: 1px solid var(--line); }
+.workspace .workspace-breadcrumb { display: flex; align-items: center; gap: 12px; color: #87967b; font-size: 11px; min-width: 0; white-space: nowrap; }
+.workspace .workspace-breadcrumb strong { font-weight: 500; color: #465d3d; }
+.workspace .workspace-account { font-size: 12px; gap: 17px; }
+.workspace .account-initial { background: #e8eee0; border: 1px solid #dbe4cf; border-radius: 4px; width: 31px; height: 31px; color: #5c7650; }
+.workspace .account-initial .home-icon { width: 17px; height: 17px; }
+.workspace .account-options { border-radius: 4px; border-color: var(--line); background: #fffefa; box-shadow: 0 6px 18px #203a2c12; }
+.workspace .content { padding: 25px clamp(16px,2.4vw,36px) 30px; }
+.workspace .subpage { width: min(100%,1340px); padding: 0; color: var(--ink); }
+.workspace .subpage-heading { padding: 0 0 18px; margin-bottom: 22px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
+.workspace .subpage-heading h1 { display: flex; align-items: center; gap: 12px; color: #234b36; font-size: 27px; letter-spacing: -.5px; line-height: 1.45; }
+.workspace .subpage-heading h1::before { content: ''; height: 24px; width: 3px; flex-shrink: 0; background: var(--yellow); border-radius: 0; }
+.workspace .subpage-heading-actions { flex-wrap: wrap; }
+.workspace .subpage-panel,.workspace .workspace-panel,.workspace .panel,.workspace .notice,.workspace .table-wrap { border: 1px solid var(--line); border-radius: 4px; background: #fffefa; box-shadow: none; }
+.workspace .subpage-panel { padding: 22px; }
+.workspace .subpage-panel h2 { color: #2e4f37; font-size: 18px; }
+.workspace .subpage-empty,.workspace .empty { border-radius: 4px; border-color: #d4dfc9; color: #74846a; background: #fafcf5; font-size: 13px; }
+.workspace .subpage-avatar { border-radius: 4px; background: #eaf0e1; color: #5f794e; font-weight: 600; }
+.workspace .status-pill,.workspace .badge { border-radius: 2px; font-size: 11px; font-weight: 500; padding: 3px 8px; }
+.workspace .subpage-tabs,.workspace .catalog-tabs,.workspace .category-tabs { display: flex; flex-wrap: wrap; gap: 20px; padding: 0; border-bottom: 1px solid var(--line); margin: 0 0 16px; }
+.workspace .subpage-tabs button,.workspace .catalog-tabs button,.workspace .category-tabs button { position: relative; margin: 0; padding: 10px 2px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; font-size: 13px; color: #7b8973; line-height: 1.6; white-space: nowrap; }
+.workspace .subpage-tabs button.selected,.workspace .catalog-tabs button.selected,.workspace .category-tabs button.selected { border-color: #416a38; background: transparent; color: #2b522c; font-weight: 700; border-radius: 0; }
+.workspace .subpage-tabs button:hover,.workspace .catalog-tabs button:hover,.workspace .category-tabs button:hover { color: #385c30; background: transparent; }
+.workspace .subpage-tabs small { font-weight: 400; font-size: 10px; padding: 1px 4px; background: #edf2e4; border-radius: 0; }
+.workspace .workspace-catalog { padding: 23px; }
+.workspace .workspace-catalog-title { padding: 0 0 22px; }
+.workspace .workspace-catalog-title h1 { font-size: 27px; color: #234b36; }
+.workspace .catalog-search,.workspace .workspace-search { border-radius: 3px; border-color: #c7d2bb; background: #fffefa; }
+.workspace .catalog-search { max-width: 700px; margin: 0 0 16px; }
+.workspace .catalog-filters { margin-bottom: 15px; padding: 0 0 16px; gap: 12px; }
+.workspace .catalog-filters input,.workspace .catalog-filters select { height: 38px; margin: 0; border-radius: 3px; background: #fffefa; }
+.workspace .catalog-price summary,.workspace .catalog-price > div { border-radius: 3px; background: #fffefa; }
+.workspace .supply-search-main { border-radius: 3px; }
+.workspace .supply-search { margin-bottom: 16px; }
+.workspace .supply-search input,.workspace .supply-search select { background: #fffefa; }
+.workspace .supply-search-main input { border-radius: 0; }
+.workspace .product-card,.workspace .supply-row { border-radius: 4px; box-shadow: none; border-color: var(--line); }
+.workspace .supply-row { grid-template-columns: minmax(110px,23%) minmax(0,1fr) minmax(120px,17%); gap: 20px; padding: 12px; background: #fffefa; }
+.workspace .supply-row .product-image { max-height: 185px; border-radius: 3px; }
+.workspace .supply-row .title-button { font-size: 19px; color: #294d35; }
+.workspace .product-image::before { display: none; }
+.workspace .supply-row-meta { font-size: 12px; color: #64785b; }
+.workspace .supply-row-footer { font-size: 11px; color: #7f8c76; }
+.workspace .supply-badge,.workspace .image-tag { border-radius: 2px; }
+.workspace .supply-description { color: #6d7f63; font-size: 12px; }
+.workspace .supply-row-actions strong { color: #335c37; font-family: Georgia,serif; font-size: 24px; }
+.workspace .supply-row-actions button { border-radius: 3px; font-size: 12px; }
+.workspace .batch-review-toolbar { border-radius: 3px; background: #eef3e6; border-color: #d7e2ca; }
+.workspace .review-product-row { border-radius: 3px; }
+.workspace .review-product-selected { border-color: #a1b68d; background: #f0f5e8; }
+.workspace .order-details,.workspace .demand-metrics { border-radius: 3px; background: #f3f6ec; padding: 15px; }
+.workspace .order-details dt,.workspace .demand-metrics dt { color: #87947c; font-size: 11px; }
+.workspace .order-details dd,.workspace .demand-metrics dd { color: #3b5736; font-weight: 500; }
+.workspace .order-progress li::before { border-radius: 0; width: 8px; height: 8px; top: -5px; }
+.workspace .demand-review-note { background: #f7f5e8; border-radius: 3px; }
+.workspace .inbox-row-icon { border-radius: 4px; background: #edf2e4; color: #6b8156; width: 36px; height: 36px; font-size: 20px; }
+.workspace .inbox-row { border-radius: 0; font-size: 13px; padding-block: 17px; }
+.workspace .inbox-row-content small,.workspace .inbox-row time { color: #88947e; font-size: 11px; }
+.workspace .inbox-row-content strong { font-weight: 500; }
+.workspace .inbox-row.unread { box-shadow: inset 3px 0 #809664; background: #f3f7ec; }
+.workspace .notice-story { gap: 22px; }
+.workspace .notice-story time { border-radius: 2px; background: #eef3e4; color: #708658; font-size: 12px; }
+.workspace .notice-story p { color: #6b7c61; line-height: 1.9; }
+.workspace .stats-metric { border-top: 2px solid #9cb17e; }
+.workspace .stats-metric strong { color: #335c37; font-family: Georgia,serif; font-variant-numeric: tabular-nums; }
+.workspace .user-directory table { font-size: 12px; }
+.workspace .user-directory th { background: #f0f4e7; color: #738565; font-size: 11px; padding: 14px 18px; }
+.workspace .user-directory td { padding: 15px 18px; border-color: #e9eedf; }
+.workspace .profile-form-actions,.workspace .profile-edit-section { border-color: var(--line); }
+.workspace .farmer-profile-header { background: #eef3e5; border-radius: 4px; }
+.workspace .timeline-entry { border-left-color: #9daf7c; }
+/* Homepage retains its composition with smaller corners. */
+.workspace .harvest-home .harvest-hero { border-radius: 6px; }
+.workspace .harvest-home .harvest-hero-visual,.workspace .harvest-home .harvest-photo-caption { border-radius: 3px; }
+.workspace .harvest-home .home-category-nav button,.workspace .harvest-home .home-map-wrap,.workspace .harvest-home .home-inbox { border-radius: 4px; }
+.workspace .harvest-home .home-inbox-footer { border-radius: 0 0 4px 4px; }
+.workspace .harvest-home .home-product-grid .product-card,.workspace .harvest-home .home-product-grid .product-image,.workspace .harvest-home .home-catalog-empty { border-radius: 4px; }
+.workspace .harvest-home .home-envelope,.workspace .harvest-home .home-message-icon,.workspace .harvest-home .home-unread { border-radius: 3px; }
+.workspace .harvest-home .home-link { border-radius: 3px; }
+.workspace .harvest-home .home-category-nav { padding-bottom: 20px; }
+.workspace .harvest-home .harvest-hero-description { margin-bottom: 23px; }
+/* All dialogs, including login and publication, live outside .workspace. */
+.modal-mask { background: #16372477; backdrop-filter: blur(3px); }
+.modal-mask .modal { border: 1px solid #d9e2d0; border-radius: 5px; background: #fffefa; box-shadow: 0 20px 60px #17311e22; color: #294832; }
+.modal-mask .modal-header { padding-bottom: 17px; border-bottom: 1px solid #e2e9d9; margin-bottom: 18px; }
+.modal-mask .modal-header h2 { color: #254b33; font-size: 24px; font-weight: 600; }
+.modal-mask button,.modal-mask input,.modal-mask select,.modal-mask textarea { border-radius: 3px; }
+.modal-mask label { color: #687e5d; font-size: 12px; margin-top: 15px; }
+.modal-mask input,.modal-mask select,.modal-mask textarea { border-color: #dbe3d2; background: #fffefa; }
+.modal-mask .primary { background: #234b36; border-color: #234b36; color: #fffef5; }
+.modal-mask .outline { color: #5c754b; border-color: #cdd9c0; }
+.modal-mask .auth-tabs { gap: 24px; }
+.modal-mask .auth-tabs button { flex: none; border-radius: 0; border: 0; border-bottom: 2px solid transparent; background: transparent; padding: 8px 0; color: #87947c; }
+.modal-mask .auth-tabs button.selected { border-radius: 0; border-bottom-color: #416a38; color: #355930; }
+.modal-mask .detail-banner,.modal-mask .contact-box,.modal-mask .upload-preview { border-radius: 3px; }
+.modal-mask .badge { border-radius: 2px; }
+/* Private chat: contact rail, stable message viewport, quiet composer. */
+.workspace .chat-workspace { grid-template-columns: 255px minmax(0,1fr); padding: 0; min-height: 580px; height: min(740px,calc(100dvh - 185px)); max-height: none; overflow: hidden; background: #fffefa; border-radius: 4px; }
+.workspace .chat-contact-list { display: flex; flex-direction: column; min-height: 0; padding: 0; border-right: 1px solid #dfe6d5; background: #f8faf2; }
+.workspace .chat-list-heading { display: flex; align-items: center; justify-content: space-between; padding: 23px 20px 18px; }
+.workspace .chat-list-heading h2 { font-size: 16px; color: #365636; margin: 0; padding: 0; }
+.workspace .chat-list-heading > span { font-size: 11px; padding: 1px 6px; border: 1px solid #dce5cf; color: #859572; border-radius: 2px; }
+.workspace .chat-contact-search { display: flex; align-items: center; gap: 9px; margin: 0 16px 18px; padding: 7px 10px; border: 1px solid #dce5d0; border-radius: 3px; background: #fffefa; }
+.workspace .chat-contact-search .home-icon { width: 15px; height: 15px; color: #93a184; }
+.workspace .chat-contact-search input { width: 100%; min-width: 0; border: 0; padding: 0; margin: 0; background: transparent; font-size: 12px; line-height: 24px; outline: none; box-shadow: none; }
+.workspace .chat-contact-search:focus-within { outline: 2px solid #a3ba8a; }
+.workspace .chat-contacts-scroll { min-height: 0; overflow-y: auto; }
+.workspace .chat-contact { border-left: 3px solid transparent; border-radius: 0; gap: 11px; padding: 15px 16px; margin: 0; background: transparent; }
+.workspace .chat-contact.selected { border-left-color: #6a8a4c; background: #eaf1e0; border-radius: 0; }
+.workspace .chat-contact:hover { background: #f0f5e8; }
+.workspace .chat-contact .subpage-avatar { width: 37px; height: 37px; background: #e4ebd8; color: #6e8253; font-size: 14px; }
+.workspace .chat-contact.selected .subpage-avatar { background: #d7e4c6; }
+.workspace .chat-contact-copy { display: block; min-width: 0; }
+.workspace .chat-contact-copy strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: #3b5736; }
+.workspace .chat-contact-copy small { font-size: 10px; margin-top: 4px; color: #8b997b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace .chat-list-empty { display: grid; justify-items: center; gap: 14px; padding: 40px 12px; color: #75856b; font-size: 12px; }
+.workspace .chat-list-empty strong { font-weight: 400; }
+.workspace .chat-list-empty .home-icon { width: 28px; height: 28px; opacity: .6; }
+.workspace .chat-empty { display: flex; min-width: 0; flex-direction: column; align-items: center; justify-content: center; margin: 0; padding: 30px; background: #fffefa; border: 0; text-align: center; }
+.workspace .chat-empty-icon { display: grid; place-items: center; width: 74px; height: 74px; border: 1px solid #e2e9d6; background: #f4f7ed; border-radius: 5px; }
+.workspace .chat-empty-icon .home-icon { width: 34px; height: 34px; color: #8ca36b; }
+.workspace .chat-empty h2 { font-size: 20px; color: #5b7546; font-weight: 500; margin: 23px 0 9px; }
+.workspace .chat-empty p { color: #748267; font-size: 12px; line-height: 1.9; margin: 0; }
+.workspace .chat-thread { min-height: 0; grid-template-rows: 78px minmax(0,1fr) auto; }
+.workspace .chat-thread-heading { gap: 12px; padding: 17px 24px; border-bottom-color: #e7ecdf; }
+.workspace .chat-thread-heading .subpage-avatar { background: #edf2e3; width: 39px; height: 39px; }
+.workspace .chat-thread-heading h2 { font-size: 15px; line-height: 1.4; color: #3b5736; margin: 0; }
+.workspace .chat-thread-heading > div > span { font-size: 10px; color: #92a181; display: block; margin-top: 5px; }
+.workspace .chat-header-icon { margin-left: auto; color: #9daf8c; }
+.workspace .chat-thread .chat-messages { display: flex; flex-direction: column; align-items: stretch; gap: 24px; min-height: 0; max-height: none; overflow-y: auto; background: #f6f8f1; padding: 26px 25px; }
+.workspace .chat-thread .chat-messages article.chat-message { display: flex; align-items: flex-start; align-self: stretch; justify-self: auto; max-width: none; padding: 0; gap: 10px; background: transparent; border-radius: 0; }
+.workspace .chat-message-avatar { flex: 0 0 31px; display: grid; place-items: center; width: 31px; height: 31px; margin-top: 2px; color: #7a8b64; background: #e7eeda; border: 1px solid #dfe8d1; border-radius: 3px; font-size: 11px; }
+.workspace .chat-message-body { max-width: min(80%,540px); min-width: 0; }
+.workspace .chat-message-meta { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; font-size: 10px; color: #7d8d71; margin-bottom: 7px; }
+.workspace .chat-message-meta strong { font-weight: 400; color: #849772; }
+.workspace .chat-message-meta time { font-variant-numeric: tabular-nums; }
+.workspace .chat-bubble { background: #fffefa; border: 1px solid #e4eadb; padding: 11px 14px; border-radius: 0 4px 4px 4px; color: #45603d; font-size: 13px; line-height: 1.85; overflow-wrap: anywhere; }
+.workspace .chat-bubble p { margin: 0; }
+.workspace .chat-thread .chat-messages article.mine-message { flex-direction: row-reverse; }
+.workspace .mine-message .chat-message-meta { justify-content: flex-end; }
+.workspace .mine-message .chat-message-avatar { background: #d8e6c8; color: #5c7644; }
+.workspace .mine-message .chat-bubble { background: #e2edcf; border-color: #d6e3c3; color: #3e5d30; border-radius: 4px 0 4px 4px; }
+.workspace .chat-product-link { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 11px 12px; margin-top: 7px; background: #f8fbf1; border: 1px solid #d5e1c5; color: #718958; border-radius: 2px; }
+.workspace .chat-product-link > span { display: block; min-width: 0; flex: 1; }
+.workspace .chat-product-link small { display: block; font-size: 10px; font-weight: 400; }
+.workspace .chat-product-link strong { display: block; font-size: 12px; margin-top: 3px; }
+.workspace .chat-product-link > .home-icon:last-child { width: 14px; height: 14px; }
+.workspace .chat-conversation-start { display: grid; justify-items: center; gap: 10px; margin: auto; text-align: center; color: #9cad86; padding: 20px; }
+.workspace .chat-conversation-start strong { font-size: 13px; color: #82966c; font-weight: 400; }
+.workspace .chat-conversation-start > span { font-size: 11px; }
+.workspace .chat-conversation-start > .home-icon { width: 30px; height: 30px; color: #b8c7a3; }
+.workspace .chat-composer { padding: 12px 22px 16px; border-top: 1px solid #e1e7d8; background: #fffefa; }
+.workspace .chat-composer textarea { width: 100%; min-height: 75px; max-height: 160px; resize: vertical; padding: 10px 0; margin: 5px 0 8px; border: 0; outline: none; box-shadow: none; font-size: 13px; background: transparent; color: #49643f; }
+.workspace .chat-composer textarea:focus-visible { outline: 1px solid #adc295; outline-offset: 3px; }
+.workspace .chat-attachment summary { display: inline-flex; align-items: center; gap: 7px; color: #83996b; font-size: 11px; padding: 3px 0; cursor: pointer; list-style: none; }
+.workspace .chat-attachment summary .home-icon { width: 16px; height: 16px; }
+.workspace .chat-attachment > div { padding: 12px; background: #f6f9ee; border: 1px solid #e2e9d7; margin-top: 7px; border-radius: 3px; }
+.workspace .chat-attachment input,.workspace .chat-attachment select { font-size: 12px; }
+.workspace .chat-composer-bottom { display: flex; align-items: center; gap: 15px; }
+.workspace .chat-keyboard-hint { font-size: 10px; color: #78876d; }
+.workspace .chat-character-count { font-size: 10px; font-variant-numeric: tabular-nums; color: #748569; margin-left: auto; }
+.workspace .chat-send-button { display: inline-flex; align-items: center; gap: 12px; padding: 8px 18px; border-radius: 3px; font-size: 12px; }
+.workspace .chat-send-button .home-icon { width: 15px; height: 15px; }
+.workspace .earlier-messages { align-self: center; font-size: 10px; }
+@media(max-width:1260px) {
+  .workspace .workspace-brand,.workspace.is-home .workspace-brand { font-size: 23px; padding-inline: 3px; gap: 8px; }
+  .workspace .workspace-brand > .home-icon { width: 24px; height: 29px; }
+  .workspace .workspace-sidebar nav button { padding-inline: 11px; gap: 9px; }
+  .workspace .chat-workspace { grid-template-columns: 210px minmax(0,1fr); }
+}
+@media(max-width:760px) {
+  .workspace .content { padding-inline: 14px; }
+  .workspace .subpage-heading { gap: 12px; padding-bottom: 14px; }
+  .workspace .subpage-heading h1 { font-size: 24px; }
+  .workspace .subpage-panel,.workspace .workspace-catalog { padding: 15px; }
+  .workspace .subpage-tabs,.workspace .catalog-tabs,.workspace .category-tabs { gap: 15px; }
+  .workspace .chat-workspace { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); padding: 0; height: auto; min-height: 620px; }
+  .workspace .chat-contact-list { max-height: 210px; overflow: hidden; border-right: 0; border-bottom: 1px solid var(--line); }
+  .workspace .chat-list-heading { padding: 13px 16px 8px; }
+  .workspace .chat-contact-search { margin: 0 13px 8px; }
+  .workspace .chat-contacts-scroll { display: flex; overflow-x: auto; flex-shrink: 0; min-height: 65px; }
+  .workspace .chat-contact { flex: 0 0 175px; padding: 10px 12px; border-left: 0; border-bottom: 2px solid transparent; }
+  .workspace .chat-contact.selected { border-left: 0; border-bottom-color: #78955b; }
+  .workspace .chat-thread { min-height: 480px; max-height: 700px; grid-template-rows: 68px minmax(180px,1fr) auto; }
+  .workspace .chat-thread-heading { padding-inline: 16px; }
+  .workspace .chat-thread .chat-messages { padding: 20px 13px; max-height: 350px; }
+  .workspace .chat-composer { padding-inline: 15px; }
+  .workspace .chat-empty { min-height: 350px; }
+  .workspace .chat-keyboard-hint { display: none; }
+}
+@media(max-width:720px) {
+  .workspace .workspace-brand,.workspace.is-home .workspace-brand { margin-bottom: 5px; font-size: 23px; }
+  .workspace .workspace-sidebar { padding: 9px 10px 0; }
+  .workspace .workspace-sidebar nav { gap: 9px; }
+  .workspace .workspace-sidebar nav button { flex: 0 0 auto; font-size: 12px; padding: 8px 4px; border-left: 0; border-bottom: 2px solid transparent; min-height: 38px; gap: 5px; }
+  .workspace .workspace-sidebar nav button.active { background: transparent; border-left: 0; border-bottom-color: var(--yellow); border-radius: 0; }
+  .workspace .workspace-sidebar nav button > .home-icon { width: 16px; height: 16px; }
+  .workspace .workspace-topbar,.workspace.is-home .workspace-topbar { height: 51px; padding-inline: 14px; }
+  .workspace .workspace-breadcrumb { font-size: 10px; gap: 7px; }
+  .workspace .workspace-account { gap: 8px; font-size: 11px; }
+  .workspace .content { padding-top: 20px; }
+  .workspace .supply-row { grid-template-columns: minmax(75px,28%) minmax(0,1fr); gap: 10px; padding: 8px; }
+  .workspace .supply-row-actions { grid-column: 2; display: flex; align-items: center; justify-content: space-between; }
+  .workspace .supply-row .title-button { font-size: 16px; }
+  .workspace .supply-row-actions strong { font-size: 20px; }
+  .workspace .supply-row .product-image { max-height: none; }
+  .workspace .supply-row-meta,.workspace .supply-description { font-size: 11px; }
+  .workspace .batch-review-actions { margin-left: 0; }
+  .workspace .profile-summary { padding: 20px; }
+}
+@media(prefers-reduced-motion:reduce) { .workspace button { transition: none; } }

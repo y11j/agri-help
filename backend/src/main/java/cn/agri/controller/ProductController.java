@@ -4,6 +4,8 @@ import cn.agri.service.ProductService;
 import cn.agri.web.SessionUser;
 import org.springframework.web.bind.annotation.*;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
 
 import java.util.*;
 
@@ -45,9 +47,25 @@ public class ProductController {
         return params("id", products.save(session.require(r), id, m));
     }
 
+    public record BatchReview(@NotEmpty @Size(max = 100) List<@NotNull @Positive Long> ids,
+                              @NotBlank @Pattern(regexp = "APPROVED|REJECTED") String result,
+                              @NotBlank @Size(max = 500) String comment) {}
+
+    @PostMapping("/products/batch-review")
+    public Object batchReview(@Valid @RequestBody BatchReview input, HttpServletRequest r) {
+        int count = products.reviewBatch(session.require(r), input.ids(),
+                params("result", input.result(), "comment", input.comment()));
+        return params("count", count);
+    }
+
     @PostMapping("/products/{id}/review")
     public void review(@PathVariable long id, @RequestBody Map<String, Object> m, HttpServletRequest r) {
         products.review(session.require(r), id, m);
+    }
+
+    @PostMapping("/products/{id}/sales")
+    public void recordSale(@PathVariable long id, @RequestBody Map<String, Object> m, HttpServletRequest r) {
+        products.recordSale(session.require(r), id, m);
     }
 
     @PostMapping("/products/{id}/status")

@@ -26,7 +26,7 @@ public class GlobalExceptionHandler {
         return response(400, "用户名重复或关联数据无效");
     }
 
-    @ExceptionHandler({IllegalArgumentException.class, org.springframework.http.converter.HttpMessageNotReadableException.class, org.springframework.web.multipart.MaxUploadSizeExceededException.class, org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
+    @ExceptionHandler({org.springframework.web.bind.MethodArgumentNotValidException.class, IllegalArgumentException.class, org.springframework.http.converter.HttpMessageNotReadableException.class, org.springframework.web.multipart.MaxUploadSizeExceededException.class, org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
     public ResponseEntity<?> input(Exception e) {
         return response(400, "输入格式无效或图片超过3MB，请检查输入");
     }

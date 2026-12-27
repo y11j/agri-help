@@ -1,0 +1,14 @@
+{
+  "accounts_login_passed": 62,
+  "old_accounts_rejected": true,
+  "admin_login_preserved": true,
+  "farmer_product_count": 2,
+  "pending_product_count": 62,
+  "public_product_count": 0,
+  "photos_uploaded_via_api": 62,
+  "province_coverage": 31,
+  "fresh_word_removed": true,
+  "auto_approval_records": 0,
+  "admin_unread_review_notifications": 62,
+  "approval_performed": false
+}

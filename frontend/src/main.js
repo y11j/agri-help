@@ -4,4 +4,5 @@ import './style.css';
 import './refinements.css';
 import './homepage.css';
 import './subpages.css';
+import './theme.css';
 createApp(App).mount('#app');

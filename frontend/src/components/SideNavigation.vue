@@ -1,7 +1,8 @@
 <script setup>
 import { ref } from 'vue';
-const props = defineProps({ user: Object, page: String, unread: Number, roles: Object, keyword: String });
-const emit = defineEmits(['navigate', 'farmer', 'login', 'logout', 'search', 'update:keyword']);
+import HomeIcon from './HomeIcon.vue';
+defineProps({ user: Object, page: String, unread: Number, roles: Object });
+const emit = defineEmits(['navigate', 'farmer', 'login', 'logout']);
 const menu = ref(null);
 function choose(page) {
   if (menu.value) menu.value.open = false;
@@ -11,36 +12,32 @@ function choose(page) {
 
 <template>
   <aside class="workspace-sidebar">
-    <a class="workspace-brand" href="#" @click.prevent="choose('market')"><span aria-hidden="true">🌾</span>禾助农</a>
+    <a class="workspace-brand" href="#" @click.prevent="choose('home')"><HomeIcon name="sprout"/>禾助农</a>
     <nav aria-label="主导航">
-      <button :class="{ active: page === 'market' }" @click="choose('market')"><span>⌂</span>供需大厅</button>
-      <button :class="{ active: page === 'demands' }" @click="choose('demands')"><span>🛒</span>采购需求</button>
-      <button :class="{ active: page === 'chats' }" @click="choose('chats')"><span>☏</span>私聊</button>
-      <button :class="{ active: page === 'inbox' }" @click="choose('inbox')"><span>✉</span>收件箱 <b v-if="unread" class="nav-unread">{{ unread }}</b></button>
+      <button :class="{ active: page === 'home' }" @click="choose('home')"><HomeIcon name="home"/>首页</button>
+      <button :class="{ active: page === 'market' }" @click="choose('market')"><HomeIcon name="grid"/>供需大厅</button>
+      <button :class="{ active: page === 'demands' }" @click="choose('demands')"><HomeIcon name="basket"/>采购需求</button>
+      <button :class="{ active: page === 'chats' }" @click="choose('chats')"><HomeIcon name="chat"/>私聊</button>
+      <button :class="{ active: page === 'inbox' }" @click="choose('inbox')"><HomeIcon name="mail"/>收件箱 <b v-if="unread" class="nav-unread">{{ unread }}</b></button>
       <p class="workspace-nav-label">工作台</p>
-      <button v-if="!user || user.role === 'FARMER'" :class="{ active: page === 'mine' }" @click="choose('mine')"><span>▱</span>我的发布</button>
-      <button v-if="!user || user.role === 'BUYER'" :class="{ active: page === 'ownDemands' }" @click="choose('ownDemands')"><span>▤</span>我的需求</button>
-      <button :class="{ active: page === 'applications' }" @click="choose('applications')"><span>▣</span>交易订单</button>
-      <button :class="{ active: page === 'favorites' }" @click="choose('favorites')"><span>☆</span>收藏关注</button>
+      <button v-if="!user || user.role === 'FARMER'" :class="{ active: page === 'mine' }" @click="choose('mine')"><HomeIcon name="leaf"/>我的发布</button>
+      <button v-if="!user || user.role === 'BUYER'" :class="{ active: page === 'ownDemands' }" @click="choose('ownDemands')"><HomeIcon name="orders"/>我的需求</button>
+      <button :class="{ active: page === 'applications' }" @click="choose('applications')"><HomeIcon name="orders"/>交易订单</button>
+      <button :class="{ active: page === 'favorites' }" @click="choose('favorites')"><HomeIcon name="star"/>收藏关注</button>
       <template v-if="user?.role === 'ADMIN'">
-        <button :class="{ active: page === 'review' }" @click="choose('review')"><span>✓</span>商品审核</button>
-        <button :class="{ active: page === 'demandReview' }" @click="choose('demandReview')"><span>✓</span>需求审核</button>
-        <button :class="{ active: page === 'users' }" @click="choose('users')"><span>♙</span>用户管理</button>
-        <button :class="{ active: page === 'stats' }" @click="choose('stats')"><span>▦</span>数据统计</button>
+        <button :class="{ active: page === 'review' }" @click="choose('review')"><HomeIcon name="check"/>商品审核</button>
+        <button :class="{ active: page === 'demandReview' }" @click="choose('demandReview')"><HomeIcon name="check"/>需求审核</button>
+        <button :class="{ active: page === 'users' }" @click="choose('users')"><HomeIcon name="users"/>用户管理</button>
+        <button :class="{ active: page === 'stats' }" @click="choose('stats')"><HomeIcon name="grid"/>数据统计</button>
       </template>
     </nav>
   </aside>
   <header class="workspace-topbar">
-    <form class="workspace-search" role="search" @submit.prevent="emit('search')">
-      <span class="search-icon" aria-hidden="true"></span>
-      <input :value="props.keyword" @input="emit('update:keyword', $event.target.value)"
-        aria-label="搜索供应和需求" placeholder="搜索农产品、产地或需求，如：脐橙、白菜、稻谷" maxlength="100">
-      <button class="primary" type="submit"><span class="search-icon" aria-hidden="true"></span>搜索</button>
-    </form>
+    <div class="workspace-breadcrumb"><span>禾助农</span><span aria-hidden="true">/</span><strong>{{ {home:'首页',market:'供需大厅',demands:'采购需求',ownDemands:'我的需求',chats:'私聊',inbox:'收件箱',mine:'我的发布',applications:'交易订单',favorites:'收藏关注',review:'商品审核',demandReview:'需求审核',users:'用户管理',stats:'数据统计',profile:'个人资料',notices:'公告资讯',farmer:'农户主页'}[page] || '工作台' }}</strong></div>
     <div class="workspace-account">
       <button class="notification-button" type="button" aria-label="收件箱" @click="choose('inbox')"><span class="bell-icon" aria-hidden="true"></span><i v-if="unread"></i></button>
       <details v-if="user" ref="menu" class="account-menu">
-        <summary><span class="account-initial" aria-hidden="true">♙</span><span>{{ user.name }}</span></summary>
+        <summary><span class="account-initial" aria-hidden="true"><HomeIcon name="user"/></span><span>{{ user.name }}</span></summary>
         <div class="account-options">
           <small>{{ roles[user.role] }}</small>
           <button @click="choose('profile')">个人资料</button>

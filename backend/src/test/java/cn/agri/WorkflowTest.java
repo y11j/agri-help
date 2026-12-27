@@ -129,4 +129,89 @@ class WorkflowTest {
   mvc.perform(get("/api/demands/" + demandId)).andExpect(jsonPath("$.name").value(tag));
   mvc.perform(get("/api/inbox").session(bs)).andExpect(jsonPath("$.items[0].kind").value("DEMAND"));
  }
+
+ long applyQuantity(long pid, MockHttpSession session, Object quantity, int expected) throws Exception {
+  var response = mvc.perform(post("/api/products/"+pid+"/applications").session(session).contentType("application/json")
+    .content(json.writeValueAsString(params("quantity",quantity,"note","库存测试","phone","13800138000")))).andExpect(status().is(expected)).andReturn().getResponse();
+  return expected == 200 ? ((Number)json.readValue(response.getContentAsString(),Map.class).get("id")).longValue() : 0;
+ }
+ void sale(long pid, MockHttpSession session, Object quantity, int expected) throws Exception {
+  mvc.perform(post("/api/products/"+pid+"/sales").session(session).contentType("application/json")
+    .content(json.writeValueAsString(params("quantity",quantity)))).andExpect(status().is(expected));
+ }
+ void stock(long pid, String quantity, String state) {
+  var p=products.findById(params("id",pid));
+  assertEquals(0,new java.math.BigDecimal(quantity).compareTo(new java.math.BigDecimal(p.get("quantity").toString())));
+  assertEquals(state,p.get("status"));
+ }
+ @Test void manualSalesValidateQuantityPermissionsAndSellOut() throws Exception {
+  long pid=create(product());review(pid,"APPROVED");
+  sale(pid,os,10,403);sale(pid,bs,10,403);
+  sale(pid,fs,0,400);sale(pid,fs,-1,400);sale(pid,fs,100.01,400);sale(pid,fs,0.001,400);
+  sale(pid,fs,12.25,200);stock(pid,"87.75","APPROVED");
+  applyQuantity(pid,bs,87.76,400);applyQuantity(pid,bs,0,400);
+  sale(pid,fs,87.75,200);stock(pid,"0","SOLD");sale(pid,fs,1,400);applyQuantity(pid,bs,1,400);
+  mvc.perform(get("/api/products").param("name",products.findById(params("id",pid)).get("name").toString())).andExpect(jsonPath("$.total").value(0));
+ }
+ @Test void completedOrderDeductsExactlyOnceAndPreservesReservedStock() throws Exception {
+  long pid=create(product());review(pid,"APPROVED");
+  long aid=applyQuantity(pid,bs,60,200);transition(aid,fs,"WAITING_PAYMENT",200);
+  mvc.perform(get("/api/products/"+pid).session(bs)).andExpect(jsonPath("$.available_quantity").value(40));
+  sale(pid,fs,41,400);sale(pid,fs,40,200);stock(pid,"60","APPROVED");
+  transition(aid,bs,"WAITING_SHIPMENT",200);transition(aid,fs,"WAITING_RECEIPT",200);
+  transition(aid,bs,"COMPLETED",200);stock(pid,"0","SOLD");
+  transition(aid,bs,"COMPLETED",400);stock(pid,"0","SOLD");
+  mvc.perform(get("/api/products/"+pid)).andExpect(status().isBadRequest());
+ }
+ @Test void competingApplicationsCannotOverReserveAndCancellationReleasesStock() throws Exception {
+  long pid=create(product());review(pid,"APPROVED");
+  MockHttpSession secondBuyer=login(account("BUYER"));
+  long first=applyQuantity(pid,bs,70,200),second=applyQuantity(pid,secondBuyer,70,200);
+  transition(first,fs,"WAITING_PAYMENT",200);transition(second,fs,"WAITING_PAYMENT",400);
+  stock(pid,"100","APPROVED");
+  transition(first,bs,"CANCELLED",200);stock(pid,"100","APPROVED");
+  transition(second,fs,"WAITING_PAYMENT",200);
+  transition(second,secondBuyer,"WAITING_SHIPMENT",200);transition(second,fs,"WAITING_RECEIPT",200);
+  transition(second,secondBuyer,"COMPLETED",200);stock(pid,"30","APPROVED");
+ }
+
+ void batchReview(List<Long> ids, String result, String comment, MockHttpSession session, int expected) throws Exception {
+  mvc.perform(post("/api/products/batch-review").session(session).contentType("application/json")
+    .content(json.writeValueAsString(params("ids",ids,"result",result,"comment",comment)))).andExpect(status().is(expected));
+ }
+ @Test void batchApprovalAndRejectionKeepIndividualHistory() throws Exception {
+  long first=create(product()),second=create(product());
+  mvc.perform(post("/api/products/batch-review").session(as).contentType("application/json")
+    .content(json.writeValueAsString(params("ids",List.of(second,first),"result","APPROVED","comment","本批信息完整"))))
+    .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(2));
+  for(long pid:List.of(first,second)) {
+   stock(pid,"100","APPROVED");
+   mvc.perform(get("/api/products/"+pid).session(as)).andExpect(jsonPath("$.reviews.length()").value(1))
+    .andExpect(jsonPath("$.reviews[0].comment").value("本批信息完整"));
+  }
+  long third=create(product()),fourth=create(product());
+  batchReview(List.of(third,fourth),"REJECTED","请补充产地证明",as,200);
+  for(long pid:List.of(third,fourth)) {
+   stock(pid,"100","REJECTED");
+   mvc.perform(get("/api/products/"+pid).session(fs)).andExpect(jsonPath("$.reviews[0].result").value("REJECTED"));
+  }
+  mvc.perform(get("/api/inbox").session(fs)).andExpect(jsonPath("$.items[0].target_id").value(fourth));
+ }
+ @Test void batchReviewRejectsUnauthorizedMalformedAndStaleSelections() throws Exception {
+  long first=create(product()),second=create(product());
+  batchReview(List.of(first,second),"APPROVED","同意",fs,403);
+  batchReview(List.of(first,second),"APPROVED","同意",bs,403);
+  batchReview(List.of(),"APPROVED","同意",as,400);
+  batchReview(List.of(first,first),"APPROVED","同意",as,400);
+  batchReview(List.of(first),"APPROVED","  ",as,400);
+  batchReview(List.of(first),"SOLD","同意",as,400);
+  batchReview(List.of(-1L),"APPROVED","同意",as,400);
+  batchReview(java.util.stream.LongStream.rangeClosed(1,101).boxed().toList(),"APPROVED","同意",as,400);
+  review(second,"APPROVED");
+  batchReview(List.of(first,second),"REJECTED","已过期的选择",as,400);
+  stock(first,"100","PENDING");stock(second,"100","APPROVED");
+  mvc.perform(get("/api/products/"+first).session(as)).andExpect(jsonPath("$.reviews.length()").value(0));
+  batchReview(List.of(first,Long.MAX_VALUE),"APPROVED","包含不存在的商品",as,404);
+  stock(first,"100","PENDING");
+ }
 }

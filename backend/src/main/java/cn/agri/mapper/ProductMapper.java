@@ -15,6 +15,8 @@ public interface ProductMapper {
 
     int update(Map<String, Object> params);
 
+    int deductStock(Map<String, Object> params);
+
     int updateStatus(Map<String, Object> params);
 
     long count(Map<String, Object> params);

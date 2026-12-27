@@ -79,7 +79,44 @@
 .subpage-tabs button small { margin-left: 4px; color: #546957; }
 .subpage .workspace-products .supply-row { background: #fffdf8; }
 .subpage .supply-search { margin-bottom: 16px; }
+.supply-search { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.supply-search-main {
+  display: flex;
+  align-items: center;
+  flex: 1.7 1 180px;
+  min-width: 0;
+  height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: white;
+}
+.supply-search-main:focus-within { outline: 2px solid #91b596; outline-offset: 1px; }
+.supply-search-main input { min-width: 0; height: 100%; margin: 0; border: 0; background: transparent; box-shadow: none; outline: none; }
+.supply-search-main .search-icon { width: 14px; height: 14px; margin-left: 12px; }
+.supply-search-filters { display: contents; }
+.supply-search-filters > input,.supply-search-filters > select {
+  flex: 1 1 110px;
+  width: 0;
+  min-width: 0;
+  height: 42px;
+  margin: 0;
+  padding: 8px 10px;
+}
+.supply-search-filters > input[type="number"] { flex-basis: 90px; }
+.supply-search-filters > input[type="date"] { flex-basis: 142px; }
+.supply-search > button { flex: 0 0 auto; height: 42px; padding: 8px 14px; white-space: nowrap; }
 .subpage-more { margin-top: 12px; }
+.batch-review-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px; margin-top: 12px; background: #edf3e7; border: 1px solid #d7e2ce; border-radius: 8px; }
+.batch-review-select-all { display: flex; align-items: center; gap: 8px; margin: 0; color: #315337; font-size: 13px; cursor: pointer; }
+.batch-review-select-all input,.review-product-selection input { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: #2b602a; flex-shrink: 0; cursor: pointer; }
+.batch-review-actions { display: flex; gap: 8px; margin-left: auto; }
+.batch-review-actions button { white-space: nowrap; }
+.batch-reject { color: #8c4133; border-color: #d4b4a8; }
+.review-product-row { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: stretch; gap: 6px; padding: 3px; border: 1px solid transparent; border-radius: 10px; }
+.review-product-selected { border-color: #82a471; background: #edf3e7; }
+.review-product-selection { display: flex; justify-content: center; align-items: center; margin: 0; cursor: pointer; }
+.review-product-row .product-card { min-width: 0; }
+.batch-review-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .order-card { margin-bottom: 12px; scroll-margin-top: 92px; }
 .order-card-heading { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
 .order-card-heading h2 { margin: 0; }
@@ -172,6 +209,8 @@
 .timeline-entry time { color: #567356; font-size: 12px; }
 .timeline-entry p { margin: 7px 0 0; overflow-wrap: anywhere; }
 @media (max-width: 760px) {
+  .supply-search-main { flex-basis: 100%; }
+  .supply-search-filters > input,.supply-search-filters > select { flex-basis: calc(50% - 8px); }
   .subpage-heading { flex-wrap: wrap; gap: 10px; }
   .profile-layout,.farmer-profile-grid,.demand-grid { grid-template-columns: minmax(0,1fr); }
   .order-details { grid-template-columns: repeat(2,minmax(0,1fr)); }

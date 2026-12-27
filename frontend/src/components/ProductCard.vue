@@ -37,7 +37,7 @@ const samplePhoto = computed(() => {
       <button v-else class="outline" @click="$emit('detail', p)">查看详情</button>
     </div>
     <div v-else class="card-body">
-      <div class="origin">⌖ {{ p.origin }}</div>
+      <div class="origin"><span>⌖ {{ p.origin }}</span><span v-if="p.recommendation_score > 0" class="recommendation-label">为你推荐</span></div>
       <h3><button class="title-button" @click="$emit('detail', p)">{{ p.name }}</button></h3>
       <div class="supply">供应 {{ p.quantity }} {{ p.unit }}</div>
       <div class="card-bottom"><strong>¥{{ money(p.price) }}<small> / {{ p.unit }}</small></strong>

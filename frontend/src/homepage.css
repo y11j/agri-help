@@ -82,6 +82,8 @@
 .search-icon { position: relative; display: inline-block; width: 16px; height: 16px; flex-shrink: 0; margin-left: 12px; border: 1.5px solid #717970; border-radius: 50%; }
 .search-icon::after { content: ''; position: absolute; height: 1.5px; width: 6px; bottom: -1px; right: -4px; background: currentColor; transform: rotate(45deg); }
 .workspace-search button .search-icon { margin-left: 0; border-color: currentColor; }
+.catalog-search { flex: none; width: 100%; max-width: none; margin: 12px 0 0; }
+.catalog-search input { margin: 0; }
 .workspace-account { margin-left: auto; display: flex; align-items: center; gap: 16px; white-space: nowrap; }
 .notification-button { position: relative; border: 0; background: none; min-width: 32px; padding: 8px; color: #252b24; }
 .bell-icon { position: relative; display: block; width: 15px; height: 17px; border: 1.6px solid currentColor; border-radius: 9px 9px 3px 3px; }
@@ -99,6 +101,7 @@
 .account-options button:hover,.account-options button:focus-visible { background: #e7efdc; }
 .nav-unread { display: inline-block; padding: 0 7px; min-width: 21px; text-align: center; border-radius: 20px; background: #c94f41; color: #fff; font-size: 13px; font-weight: 650; }
 .workspace-columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px; align-items: stretch; }
+.market-page { width: 100%; }
 .workspace-panel { background: #faf8f4; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
 .workspace-catalog { padding: 12px; }
 .workspace-panel-title { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 12px 17px; }

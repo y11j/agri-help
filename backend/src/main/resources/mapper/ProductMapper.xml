@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="cn.agri.mapper.ProductMapper">
 <sql id="filters"><where>
- <if test="publicOnly == true">p.status='APPROVED' AND p.supply_date &gt;= CURRENT_DATE AND u.enabled=1 AND c.enabled=1</if>
+ <if test="publicOnly == true">p.status='APPROVED' AND p.quantity&gt;0 AND p.supply_date &gt;= CURRENT_DATE AND u.enabled=1 AND c.enabled=1</if>
  <if test="owner_id != null">AND p.owner_id=#{owner_id}</if>
  <if test="name != null and name != ''">AND p.name LIKE CONCAT('%',#{name},'%')</if>
  <if test="keyword != null and keyword != ''">AND (LOCATE(#{keyword},p.name)&gt;0 OR LOCATE(#{keyword},p.origin)&gt;0)</if>
@@ -42,6 +42,7 @@
   <select id="countFiltered" resultType="long">SELECT COUNT(*) FROM products p JOIN categories c ON c.id=p.category_id JOIN users u ON u.id=p.owner_id <include refid="filters"/></select>
   <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">INSERT INTO products(owner_id,category_id,name,origin,quantity,unit,price,supply_start,supply_date,reason,image,phone) VALUES(#{owner_id},#{category_id},#{name},#{origin},#{quantity},#{unit},#{price},#{supply_start},#{supply_date},#{reason},#{image},#{phone})</insert>
   <update id="update">UPDATE products SET category_id=#{category_id},name=#{name},origin=#{origin},quantity=#{quantity},unit=#{unit},price=#{price},supply_start=#{supply_start},supply_date=#{supply_date},reason=#{reason},image=#{image},phone=#{phone},status='PENDING' WHERE id=#{id}</update>
+  <update id="deductStock">UPDATE products SET status=CASE WHEN quantity=#{quantity} THEN 'SOLD' ELSE status END,quantity=quantity-#{quantity} WHERE id=#{id} AND quantity&gt;=#{quantity} AND quantity&gt;0</update>
   <update id="updateStatus">UPDATE products SET status=#{status} WHERE id=#{id}</update>
   <select id="count" resultType="long">SELECT COUNT(*) FROM products</select>
   <select id="countByStatus" resultType="long">SELECT COUNT(*) FROM products WHERE status=#{status}</select>

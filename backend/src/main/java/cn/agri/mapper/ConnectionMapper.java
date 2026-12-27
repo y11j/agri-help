@@ -7,6 +7,8 @@ public interface ConnectionMapper {
 
     Map<String, Object> lock(Map<String, Object> params);
 
+    java.math.BigDecimal reservedQuantity(Map<String, Object> params);
+
     long countActive(Map<String, Object> params);
 
     List<Map<String, Object>> list(Map<String, Object> params);

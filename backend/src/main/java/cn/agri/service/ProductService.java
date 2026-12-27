@@ -7,6 +7,7 @@ import org.slf4j.*;
 
 import java.util.*;
 import java.time.LocalDate;
+import java.math.BigDecimal;
 
 import static cn.agri.common.Rules.*;
 
@@ -42,12 +43,13 @@ public class ProductService {
         Map<String, Object> p = found(products.findById(params("id", pid)));
         boolean privileged = actor != null && (actor.get("role").equals("ADMIN") || id(actor, "id") == id(p, "owner_id"));
         if (!privileged) checkPublic(p);
+        p.put("available_quantity", availableQuantity(p));
         p.put("reviews", privileged ? reviews.listByProduct(params("product_id", pid)) : List.of());
         return p;
     }
 
     public void checkPublic(Map<String, Object> p) {
-        check(p.get("status").equals("APPROVED") && !date(p.get("supply_date").toString()).isBefore(LocalDate.now()) && id(p, "owner_enabled") == 1 && id(p, "category_enabled") == 1, "信息未公开、已过期或已失效");
+        check(new BigDecimal(p.get("quantity").toString()).signum() > 0 && p.get("status").equals("APPROVED") && !date(p.get("supply_date").toString()).isBefore(LocalDate.now()) && id(p, "owner_enabled") == 1 && id(p, "category_enabled") == 1, "信息未公开、已过期或已失效");
     }
 
     public Map<String, Object> list(Map<String, String> query, Map<String, Object> actor) {
@@ -112,8 +114,48 @@ public class ProductService {
         return id(m, "id");
     }
 
+    // All stock-changing operations lock the product before locking its orders.
+    public BigDecimal availableQuantity(Map<String, Object> product) {
+        return new BigDecimal(product.get("quantity").toString())
+                .subtract(connections.reservedQuantity(params("product_id", id(product, "id")))).max(BigDecimal.ZERO);
+    }
+
+    public void deductStock(long pid, BigDecimal quantity) {
+        check(products.deductStock(params("id", pid, "quantity", quantity)) == 1,
+                "库存不足，无法扣减，请刷新后重试");
+    }
+
+    @Transactional
+    public void recordSale(Map<String, Object> actor, long pid, Map<String, Object> input) {
+        role(actor, "FARMER");
+        Map<String, Object> product = lock(pid);
+        allowed(id(actor, "id") == id(product, "owner_id"));
+        check(!product.get("status").equals("SOLD"), "该商品已售罄");
+        BigDecimal quantity = number(input, "quantity", false);
+        check(quantity.compareTo(availableQuantity(product)) <= 0, "售出数量不能超过可售库存（已扣除进行中订单的预留数量）");
+        deductStock(pid, quantity);
+        log.info("Manual sale product={} quantity={} actor={}", pid, quantity, actor.get("id"));
+    }
+
     public void noActive(long pid) {
         check(connections.countActive(params("product_id", pid)) == 0, "请先处理该登记所有进行中的申请");
+    }
+
+    @Transactional
+    public int reviewBatch(Map<String, Object> actor, List<Long> ids, Map<String, Object> input) {
+        role(actor, "ADMIN");
+        check(ids != null && !ids.isEmpty() && ids.size() <= 100, "请选择1至100件商品");
+        check(ids.stream().allMatch(id -> id != null && id > 0), "商品编号无效");
+        check(new HashSet<>(ids).size() == ids.size(), "不能重复选择同一商品");
+        String result = text(input, "result", 20);
+        check(List.of("APPROVED", "REJECTED").contains(result), "审核结果无效");
+        text(input, "comment", 500);
+        List<Long> ordered = ids.stream().sorted().toList();
+        // Lock in a fixed order and validate every row before changing any of them.
+        for (long pid : ordered)
+            check(lock(pid).get("status").equals("PENDING"), "所选商品已被处理，请刷新后重新选择");
+        for (long pid : ordered) review(actor, pid, input);
+        return ordered.size();
     }
 
     @Transactional
@@ -144,6 +186,7 @@ public class ProductService {
         check(List.of("WITHDRAWN", "SOLD").contains(next), "登记状态无效");
         check(!List.of("WITHDRAWN", "SOLD").contains(p.get("status")), "登记已结束");
         noActive(pid);
-        products.updateStatus(params("id", pid, "status", next));
+        if (next.equals("SOLD")) deductStock(pid, new BigDecimal(p.get("quantity").toString()));
+        else products.updateStatus(params("id", pid, "status", next));
     }
 }
