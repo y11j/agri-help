@@ -61,6 +61,16 @@ public class MarketplaceController {
         return market.demandDetail(session.get(request, false), demand);
     }
 
+    @PutMapping("/demands/{demand}")
+    public void editDemand(@PathVariable long demand,@RequestBody Map<String,Object> input,HttpServletRequest request) {
+        market.editDemand(session.require(request),demand,input);
+    }
+
+    @PostMapping("/demands/{demand}/close")
+    public void closeDemand(@PathVariable long demand,HttpServletRequest request) {
+        market.closeDemand(session.require(request),demand);
+    }
+
     @PostMapping("/demands/{demand}/review")
     public void review(@PathVariable long demand, @RequestBody Map<String, Object> input, HttpServletRequest request) {
         market.reviewDemand(session.require(request), demand, input);
@@ -88,9 +98,14 @@ public class MarketplaceController {
         return market.messages(session.require(request), peer, before);
     }
 
+    @GetMapping("/chats/sync")
+    public Object sync(@RequestParam(defaultValue="0") long after,HttpServletRequest request) {
+        return market.syncMessages(session.require(request),after);
+    }
+
     @PostMapping("/chats/{peer}")
-    public void message(@PathVariable long peer, @RequestBody Map<String, Object> input, HttpServletRequest request) {
-        market.message(session.require(request), peer, input);
+    public Object message(@PathVariable long peer, @RequestBody Map<String, Object> input, HttpServletRequest request) {
+        return market.message(session.require(request), peer, input);
     }
 
     @GetMapping("/chats/{peer}/products")

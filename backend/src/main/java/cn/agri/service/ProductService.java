@@ -20,15 +20,17 @@ public class ProductService {
     private final ConnectionMapper connections;
     private final MarketplaceProfiles profiles;
     private final MarketplaceInbox inbox;
+    private final RecommendationService recommendations;
 
     public ProductService(ProductMapper p, CategoryMapper c, ReviewMapper r, ConnectionMapper a,
-                          MarketplaceProfiles profiles, MarketplaceInbox inbox) {
+                          MarketplaceProfiles profiles, MarketplaceInbox inbox, RecommendationService recommendations) {
         products = p;
         categories = c;
         reviews = r;
         connections = a;
         this.profiles = profiles;
         this.inbox = inbox;
+        this.recommendations = recommendations;
     }
 
     public List<Map<String, Object>> categories() {
@@ -45,6 +47,7 @@ public class ProductService {
         if (!privileged) checkPublic(p);
         p.put("available_quantity", availableQuantity(p));
         p.put("reviews", privileged ? reviews.listByProduct(params("product_id", pid)) : List.of());
+        if(privileged) p.put("active_applications",connections.countActive(params("product_id",pid)));
         return p;
     }
 
@@ -60,15 +63,25 @@ public class ProductService {
         q.remove("publicOnly");
         q.remove("recommendationTerms");
         q.remove("exclude_id");
+        q.remove("recommendationScores");
+        q.remove("recommendationIds");
+        Map<Long,RecommendationService.Rank> ranking = Map.of();
         if (scope.equals("mine")) {
             role(actor, "FARMER");
             q.put("owner_id", id(actor, "id"));
         } else if (scope.equals("admin")) role(actor, "ADMIN");
         else {
             q.put("publicOnly", true);
-            if (actor != null && actor.get("role").equals("BUYER"))
-                q.put("recommendationTerms", profiles.recommendationTerms(id(actor, "id")));
+            String mode = query.getOrDefault("sort", "recommended");
+            ranking = recommendations.rank(actor, mode);
+            Map<Long,Double> scores = new LinkedHashMap<>();
+            ranking.forEach((pid,rank) -> scores.put(pid,rank.score()));
+            q.put("recommendationScores", scores);
+            if (List.of("seasonal", "presale").contains(mode)) q.put("recommendationIds", new ArrayList<>(scores.keySet()));
         }
+        String publication=query.getOrDefault("publication", "");
+        check(List.of("","pending","published","rejected","ended","expiring","expired").contains(publication),"发布管理筛选无效");
+        check(publication.isEmpty() || scope.equals("mine"),"发布管理筛选仅供农户本人使用");
         int page = Integer.parseInt(query.getOrDefault("page", "1"));
         check(page >= 1 && page <= 1000000, "页码无效");
         for (String key : List.of("min_price", "max_price"))
@@ -77,7 +90,12 @@ public class ProductService {
             q.put("since", date(q.get("since").toString()).toString());
         q.put("size", 9);
         q.put("offset", (page - 1) * 9);
-        return params("items", products.list(q), "total", products.countFiltered(q), "page", page);
+        List<Map<String,Object>> items=products.list(q);
+        for(var item:items) {
+            var rank=ranking.get(id(item,"id"));
+            if(rank!=null) item.putAll(params("recommendation_reason",rank.reason(),"collaborative_score",rank.collaborative(),"is_seasonal",rank.seasonal(),"is_presale",rank.presale()));
+        }
+        return params("items", items, "total", products.countFiltered(q), "page", page);
     }
 
     @Transactional

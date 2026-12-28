@@ -1,4 +1,4 @@
-# 禾助农 · 首页设计规范
+# 乡遇 · 首页设计规范
 
 ## 参考与范围
 - [GetDesign Community Garden](https://getdesign.md/website-templates/community-garden-website-template)：观察公开预览中的深绿色、丰收黄色、丰收摄影和有分组层级的内容板。

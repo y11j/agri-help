@@ -30,6 +30,11 @@ public class ConnectionController {
         return connections.list(session.require(r));
     }
 
+    @GetMapping("/applications/{id}/progress")
+    public Object progress(@PathVariable long id,HttpServletRequest r) {
+        return connections.progress(session.require(r),id);
+    }
+
     @PostMapping("/applications/{id}/status")
     public void status(@PathVariable long id, @RequestBody Map<String, Object> m, HttpServletRequest r) {
         connections.status(session.require(r), id, text(m, "status", 20));

@@ -17,6 +17,10 @@ public interface ConnectionMapper {
 
     int updateStatus(Map<String, Object> params);
 
+    int insertEvent(Map<String, Object> params);
+
+    List<Map<String, Object>> events(Map<String, Object> params);
+
     long count(Map<String, Object> params);
 
     long countCompleted(Map<String, Object> params);

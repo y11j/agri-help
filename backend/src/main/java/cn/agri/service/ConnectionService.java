@@ -34,6 +34,7 @@ public class ConnectionService {
         check(qty.compareTo(products.availableQuantity(locked)) <= 0, "购买数量超过当前可售库存，请刷新后重试");
         Map<String, Object> m = params("product_id", pid, "buyer_id", id(actor, "id"), "quantity", qty, "note", text(input, "note", 1000), "phone", phone(input));
         connections.insert(m);
+        connections.insertEvent(params("application_id", id(m,"id"), "from_status", null, "to_status", "PENDING", "actor_id", id(actor,"id")));
         inbox.send(id(p, "owner_id"), "APPLICATION", id(m, "id"), "待确认对接申请：" + p.get("name"));
         log.info("Connection created id={} buyer={}", m.get("id"), actor.get("id"));
         return id(m, "id");
@@ -51,6 +52,45 @@ public class ConnectionService {
         return connections.list(q);
     }
 
+    @Transactional(readOnly = true)
+    public Map<String,Object> progress(Map<String,Object> actor,long aid) {
+        Map<String,Object> order=found(connections.findById(params("id",aid)));
+        allowed("ADMIN".equals(actor.get("role")) || id(actor,"id")==id(order,"buyer_id") || id(actor,"id")==id(order,"owner_id"));
+        List<Map<String,Object>> events=connections.events(params("application_id",aid));
+        String previous=null;
+        boolean incomplete=events.isEmpty();
+        for(var event:events) {
+            if(!Objects.equals(previous,event.get("from_status"))) incomplete=true;
+            previous=event.get("to_status").toString();
+        }
+        if(!Objects.equals(previous,order.get("status"))) incomplete=true;
+        List<Map<String,Object>> actions=transitions(actor,order).stream()
+            .map(status->params("status",status,"label",actionLabel(status),"primary",!List.of("CANCELLED","REJECTED").contains(status))).toList();
+        return params("order",order,"events",events,"actions",actions,"legacy_history",incomplete);
+    }
+
+    private List<String> transitions(Map<String,Object> actor,Map<String,Object> order) {
+        boolean owner=id(actor,"id")==id(order,"owner_id"), buyer=id(actor,"id")==id(order,"buyer_id");
+        return switch(order.get("status").toString()) {
+            case "PENDING" -> owner ? List.of("WAITING_PAYMENT","REJECTED") : buyer ? List.of("CANCELLED") : List.of();
+            case "ACCEPTED", "WAITING_PAYMENT" -> buyer ? List.of("WAITING_SHIPMENT","CANCELLED") : owner ? List.of("CANCELLED") : List.of();
+            case "WAITING_SHIPMENT" -> owner ? List.of("WAITING_RECEIPT") : List.of();
+            case "WAITING_RECEIPT" -> buyer ? List.of("COMPLETED") : List.of();
+            default -> List.of();
+        };
+    }
+
+    private String actionLabel(String status) {
+        return switch(status) {
+            case "WAITING_PAYMENT" -> "接受申请";
+            case "WAITING_SHIPMENT" -> "标记已付款";
+            case "WAITING_RECEIPT" -> "标记已发货";
+            case "COMPLETED" -> "确认收货";
+            case "REJECTED" -> "拒绝申请";
+            default -> "取消申请";
+        };
+    }
+
     @Transactional
     public void status(Map<String, Object> actor, long aid, String next) {
         Map<String, Object> hint = found(connections.findById(params("id", aid)));
@@ -59,15 +99,7 @@ public class ConnectionService {
         boolean owner = id(actor, "id") == id(a, "owner_id"), buyer = id(actor, "id") == id(a, "buyer_id");
         allowed(owner || buyer);
         String prev = a.get("status").toString();
-        boolean valid = switch (prev) {
-            case "PENDING" -> (owner && List.of("WAITING_PAYMENT", "REJECTED").contains(next))
-                    || (buyer && next.equals("CANCELLED"));
-            case "ACCEPTED", "WAITING_PAYMENT" -> (buyer && next.equals("WAITING_SHIPMENT"))
-                    || next.equals("CANCELLED");
-            case "WAITING_SHIPMENT" -> owner && next.equals("WAITING_RECEIPT");
-            case "WAITING_RECEIPT" -> buyer && next.equals("COMPLETED");
-            default -> false;
-        };
+        boolean valid = transitions(actor,a).contains(next);
         check(valid, "不允许该状态转换；已结束申请不能重复处理");
         if (next.equals("WAITING_PAYMENT")) {
             products.checkPublic(products.detail(id(product, "id"), actor));
@@ -77,6 +109,7 @@ public class ConnectionService {
         if (next.equals("COMPLETED"))
             products.deductStock(id(product, "id"), new BigDecimal(a.get("quantity").toString()));
         connections.updateStatus(params("id", aid, "status", next));
+        connections.insertEvent(params("application_id",aid,"from_status",prev,"to_status",next,"actor_id",id(actor,"id")));
         String message = switch (next) {
             case "WAITING_PAYMENT" -> "农户已接受申请，待付款";
             case "WAITING_SHIPMENT" -> "采购方已标记付款，待发货";

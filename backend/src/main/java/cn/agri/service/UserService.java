@@ -37,6 +37,7 @@ public class UserService {
         check(username.matches("[A-Za-z0-9_]{3,40}"), "用户名须为3至40位字母、数字或下划线");
         check(password.length() >= 8, "密码至少8位");
         check(List.of("FARMER", "BUYER").contains(role), "仅可注册农户或采购方");
+        profiles.validateTags(role, input);
         m.putAll(params("username", username, "password", Passwords.hash(password), "name", text(input, "name", 60), "phone", phone(input), "role", role));
         users.insert(m);
         long uid = id(m, "id");

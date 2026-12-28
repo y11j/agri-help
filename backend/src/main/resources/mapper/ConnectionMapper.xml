@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="cn.agri.mapper.ConnectionMapper">
-  <select id="findById" resultType="map">SELECT a.*,p.owner_id FROM applications a JOIN products p ON p.id=a.product_id WHERE a.id=#{id}</select>
+  <select id="findById" resultType="map">SELECT a.*,p.owner_id,p.name product_name,p.unit,p.phone farmer_phone,b.name buyer_name,f.name farmer_name FROM applications a JOIN products p ON p.id=a.product_id JOIN users b ON b.id=a.buyer_id JOIN users f ON f.id=p.owner_id WHERE a.id=#{id}</select>
   <select id="lock" resultType="map">SELECT a.*,p.owner_id FROM applications a JOIN products p ON p.id=a.product_id WHERE a.id=#{id} FOR UPDATE</select>
   <select id="reservedQuantity" resultType="java.math.BigDecimal">SELECT COALESCE(SUM(quantity),0) FROM applications WHERE product_id=#{product_id} AND status IN ('ACCEPTED','WAITING_PAYMENT','WAITING_SHIPMENT','WAITING_RECEIPT') FOR UPDATE</select>
   <select id="countActive" resultType="long">SELECT COUNT(*) FROM applications WHERE product_id=#{product_id} AND status IN ('PENDING','ACCEPTED','WAITING_PAYMENT','WAITING_SHIPMENT','WAITING_RECEIPT') <if test="buyer_id != null">AND buyer_id=#{buyer_id}</if></select>
@@ -9,6 +9,8 @@
  <where><if test="owner_id != null">p.owner_id=#{owner_id}</if><if test="buyer_id != null">a.buyer_id=#{buyer_id}</if></where> ORDER BY a.id DESC</select>
   <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">INSERT INTO applications(product_id,buyer_id,quantity,note,phone) VALUES(#{product_id},#{buyer_id},#{quantity},#{note},#{phone})</insert>
   <update id="updateStatus">UPDATE applications SET status=#{status} WHERE id=#{id}</update>
+  <insert id="insertEvent">INSERT INTO application_events(application_id,from_status,to_status,actor_id) VALUES(#{application_id},#{from_status,jdbcType=VARCHAR},#{to_status},#{actor_id})</insert>
+  <select id="events" resultType="map">SELECT e.id,e.application_id,e.from_status,e.to_status,e.actor_id,e.created_at,u.name actor_name,u.role actor_role FROM application_events e JOIN users u ON u.id=e.actor_id WHERE e.application_id=#{application_id} ORDER BY e.id</select>
   <select id="count" resultType="long">SELECT COUNT(*) FROM applications</select>
   <select id="countCompleted" resultType="long">SELECT COUNT(*) FROM applications WHERE status='COMPLETED'</select>
 </mapper>

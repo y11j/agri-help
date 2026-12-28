@@ -12,7 +12,7 @@ function choose(page) {
 
 <template>
   <aside class="workspace-sidebar">
-    <a class="workspace-brand" href="#" @click.prevent="choose('home')"><HomeIcon name="sprout"/>禾助农</a>
+    <a class="workspace-brand" href="#" @click.prevent="choose('home')"><HomeIcon name="sprout"/>乡遇</a>
     <nav aria-label="主导航">
       <button :class="{ active: page === 'home' }" @click="choose('home')"><HomeIcon name="home"/>首页</button>
       <button :class="{ active: page === 'market' }" @click="choose('market')"><HomeIcon name="grid"/>供需大厅</button>
@@ -33,7 +33,7 @@ function choose(page) {
     </nav>
   </aside>
   <header class="workspace-topbar">
-    <div class="workspace-breadcrumb"><span>禾助农</span><span aria-hidden="true">/</span><strong>{{ {home:'首页',market:'供需大厅',demands:'采购需求',ownDemands:'我的需求',chats:'私聊',inbox:'收件箱',mine:'我的发布',applications:'交易订单',favorites:'收藏关注',review:'商品审核',demandReview:'需求审核',users:'用户管理',stats:'数据统计',profile:'个人资料',notices:'公告资讯',farmer:'农户主页'}[page] || '工作台' }}</strong></div>
+    <div class="workspace-breadcrumb"><span>乡遇</span><span aria-hidden="true">/</span><strong>{{ {home:'首页',market:'供需大厅',demands:'采购需求',ownDemands:'我的需求',chats:'私聊',inbox:'收件箱',mine:'我的发布',applications:'交易订单',favorites:'收藏关注',review:'商品审核',demandReview:'需求审核',users:'用户管理',stats:'数据统计',profile:'个人资料',notices:'公告资讯',farmer:'农户主页'}[page] || '工作台' }}</strong></div>
     <div class="workspace-account">
       <button class="notification-button" type="button" aria-label="收件箱" @click="choose('inbox')"><span class="bell-icon" aria-hidden="true"></span><i v-if="unread"></i></button>
       <details v-if="user" ref="menu" class="account-menu">

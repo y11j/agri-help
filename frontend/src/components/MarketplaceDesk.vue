@@ -2,7 +2,9 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import PageHeading from './PageHeading.vue';
 import HomeIcon from './HomeIcon.vue';
+import ExpiryBadge from './ExpiryBadge.vue';
 import { api } from '../api.js';
+import { chatState, sendChat } from '../chat.js';
 import { cityName } from '../regions.js';
 
 const props = defineProps({
@@ -22,7 +24,38 @@ const error = ref('');
 const busy = ref(false);
 const hasMore = ref(false);
 const demandOpen = ref(false);
-const demandForm = ref({ category_id: props.categories[0]?.id, unit: '斤', deadline: props.today });
+const blankDemand = () => ({ category_id: props.categories[0]?.id, unit: '斤', deadline: props.today, delivery_region:'' });
+const demandForm = ref(blankDemand());
+const expandedDemands = ref(new Set());
+const demandEditor = ref(null);
+function newDemand() {
+  if (demandOpen.value && !demandForm.value.id) { demandOpen.value=false; return; }
+  demandForm.value=blankDemand();demandOpen.value=true;
+}
+async function editDemand(demand) {
+  await action(async () => {
+    demandForm.value={...await api('/demands/'+demand.id)};
+    demandOpen.value=true;
+    await nextTick();demandEditor.value?.scrollIntoView({behavior:'smooth',block:'start'});
+  });
+}
+async function closeDemand(demand) {
+  if (!confirm('关闭“'+demand.name+'”后不再公开，也不能修改。已有私聊和订单将保留。确认关闭？')) return;
+  await action(async () => {
+    await api('/demands/'+demand.id+'/close','POST');
+    if (demandForm.value.id===demand.id) {demandOpen.value=false;demandForm.value=blankDemand();}
+    await listDemands();
+  });
+}
+function toggleDemand(id) {
+  const next=new Set(expandedDemands.value);
+  if(next.has(id))next.delete(id);else next.add(id);
+  expandedDemands.value=next;
+}
+function demandLabel(demand) {
+  if(demand.status==='APPROVED')return demand.deadline<props.today?'已截止':'采购中';
+  return demandStatus[demand.status] || demand.status;
+}
 const reviewComments = ref({});
 const farmer = ref(null);
 const postBody = ref('');
@@ -45,7 +78,18 @@ const chatBody = ref('');
 const attachment = ref(props.context?.product?.id || '');
 const shareables = ref(props.context?.product ? [props.context.product] : []);
 const productSearch = ref('');
-let timer;
+let refreshTimer;
+function receiveMessage(event) {
+  if (props.page !== 'chats') return;
+  const message = event.detail;
+  const belongs = peer.value && ((message.sender_id === props.user.id && message.recipient_id === peer.value.id) || (message.recipient_id === props.user.id && message.sender_id === peer.value.id));
+  if (belongs && !messages.value.some(item => item.id === message.id)) messages.value = [...messages.value, message].sort((a,b) => a.id-b.id);
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => api('/chats').then(result => peers.value = result).catch(() => {}), 150);
+}
+function reconnected() {
+  if (props.page === 'chats') loadMessages().catch(failure => error.value = failure.message);
+}
 
 watch(() => messages.value.at(-1)?.id, async () => {
   const before = thread.value;
@@ -86,9 +130,11 @@ async function setScope(next) {
 
 async function submitDemand() {
   await action(async () => {
-    await api('/demands', 'POST', demandForm.value);
+    const id=demandForm.value.id;
+    if(id && !confirm('保存后需求将重新审核，审核通过前不公开。确认提交？'))return;
+    await api('/demands'+(id?'/'+id:''), id?'PUT':'POST', demandForm.value);
     demandOpen.value = false;
-    demandForm.value = { category_id: props.categories[0]?.id, unit: '斤', deadline: props.today };
+    demandForm.value = blankDemand();
     scope.value = 'mine';
     await listDemands();
   });
@@ -138,16 +184,10 @@ async function loadMessages(before = null) {
   if (!selected) return;
   const result = await api('/chats/' + selected + (before ? '?before=' + before : ''));
   if (selected !== peer.value?.id) return;
-  if (before) {
-    messages.value = [...result, ...messages.value];
-    older.value = result.length === 50;
-  } else if (messages.value.length > 50) {
-    const latestIds = new Set(result.map(message => message.id));
-    messages.value = [...messages.value.filter(message => !latestIds.has(message.id)), ...result];
-  } else {
-    messages.value = result;
-    older.value = result.length === 50;
-  }
+  if (before || messages.value.length <= 50) older.value = result.length === 50;
+  const merged = new Map(messages.value.map(message => [message.id, message]));
+  for (const message of result) merged.set(message.id, message);
+  messages.value = [...merged.values()].sort((a,b) => a.id-b.id);
 }
 
 async function loadShareables() {
@@ -174,7 +214,7 @@ async function pickPeer(selected) {
 async function send() {
   if (busy.value || !peer.value || (!chatBody.value.trim() && !attachment.value)) return;
   await action(async () => {
-    await api('/chats/' + peer.value.id, 'POST', {
+    await sendChat(peer.value.id, {
       body: chatBody.value, product_id: attachment.value || null
     });
     chatBody.value = '';
@@ -195,6 +235,8 @@ async function post() {
 }
 
 onMounted(async () => {
+  window.addEventListener('chat-message', receiveMessage);
+  window.addEventListener('chat-ready', reconnected);
   await action(async () => {
     if (['demands', 'demandReview'].includes(props.page)) await listDemands();
     if (props.page === 'inbox') await listInbox();
@@ -210,11 +252,12 @@ onMounted(async () => {
     const item = entries.value.find(entry => entry.id === props.context.notification.id) || props.context.notification;
     await openNotification(item);
   }
-  if (props.page === 'chats') timer = setInterval(() => {
-    if (!busy.value && !document.hidden) loadMessages().catch(() => {});
-  }, 3000);
 });
-onUnmounted(() => clearInterval(timer));
+onUnmounted(() => {
+  clearTimeout(refreshTimer);
+  window.removeEventListener('chat-message', receiveMessage);
+  window.removeEventListener('chat-ready', reconnected);
+});
 
 async function returnToInbox() {
   await action(async () => {
@@ -223,7 +266,7 @@ async function returnToInbox() {
   });
 }
 
-const demandStatus = { PENDING: '待审核', APPROVED: '审核通过', REJECTED: '已驳回' };
+const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '已驳回', CLOSED:'已关闭' };
 </script>
 
 <template>
@@ -234,19 +277,22 @@ const demandStatus = { PENDING: '待审核', APPROVED: '审核通过', REJECTED:
       <PageHeading v-if="!embedded"
         :title="scope === 'notification' ? '采购需求通知' : page === 'demandReview' ? '采购需求审核' : context?.own ? '我的需求' : '采购需求'">
         <button v-if="scope === 'notification'" class="outline" @click="returnToInbox">返回收件箱</button>
-        <button v-if="page === 'demands' && user?.role === 'BUYER'" class="primary" @click="demandOpen = !demandOpen">
-          {{ demandOpen ? '收起表单' : '＋ 发布采购需求' }}
+        <button v-if="page==='demands' || page==='demandReview'" type="button" class="outline" :disabled="busy" @click="action(() => listDemands())">刷新列表</button>
+        <button v-if="page === 'demands' && user?.role === 'BUYER'" class="primary" :disabled="busy" @click="newDemand">
+          {{ demandOpen && !demandForm.id ? '收起表单' : '＋ 发布采购需求' }}
         </button>
       </PageHeading>
       <div v-else-if="user?.role === 'BUYER'" class="embedded-toolbar">
-        <button class="outline" @click="demandOpen = !demandOpen">{{ demandOpen ? '收起表单' : '＋ 发布采购需求' }}</button>
+        <button type="button" class="text-btn" :disabled="busy" @click="action(() => listDemands())">刷新列表</button>
+        <button class="outline" :disabled="busy" @click="newDemand">{{ demandOpen && !demandForm.id ? '收起表单' : '＋ 发布采购需求' }}</button>
       </div>
       <div v-if="page === 'demands' && user?.role === 'BUYER'" class="subpage-tabs">
         <button :class="{ selected: scope === 'public' }" @click="setScope('public')">公开需求</button>
         <button :class="{ selected: scope === 'mine' }" @click="setScope('mine')">我的需求</button>
       </div>
-      <form v-if="demandOpen" class="subpage-panel demand-editor" @submit.prevent="submitDemand">
-        <h2>采购信息</h2>
+      <form v-if="demandOpen" ref="demandEditor" class="subpage-panel demand-editor" @submit.prevent="submitDemand">
+        <h2>{{ demandForm.id ? '修改采购需求' : '发布采购需求' }}</h2>
+        <p class="muted demand-editor-hint">{{ demandForm.id ? '修改后重新审核，审核通过前不公开。' : '填写所需农产和收货地区，审核通过后农户可以联系你。' }}</p>
         <div class="form-grid">
           <label>采购品名<input v-model="demandForm.name" required maxlength="100"></label>
           <label>类别<select v-model="demandForm.category_id" required>
@@ -255,27 +301,35 @@ const demandStatus = { PENDING: '待审核', APPROVED: '审核通过', REJECTED:
           <label>数量<input v-model="demandForm.quantity" type="number" min="0.01" max="9999999999" step="0.01" required></label>
           <label>单位<input v-model="demandForm.unit" required maxlength="10"></label>
           <label>截止日期<input v-model="demandForm.deadline" type="date" :min="today" required></label>
+          <label>收货地区<input v-model="demandForm.delivery_region" required maxlength="120" placeholder="如：广东省广州市白云区"><small class="muted">填写省、市、区县即可，具体地址可在私聊中确认。</small></label>
         </div>
-        <label>采购说明<textarea v-model="demandForm.description" required maxlength="1500" rows="3"></textarea></label>
-        <div class="profile-form-actions"><button class="outline" type="button" @click="demandOpen = false">取消</button>
-          <button class="primary" :disabled="busy">提交审核</button></div>
+        <label>采购说明<textarea v-model="demandForm.description" required maxlength="1500" rows="3" placeholder="请说明品种、规格、品质要求、包装及期望交货安排。"></textarea></label>
+        <div class="profile-form-actions"><button class="outline" type="button" :disabled="busy" @click="demandOpen = false">取消</button>
+          <button class="primary" :disabled="busy">{{ busy ? '正在提交…' : demandForm.id ? '保存并重新提交审核' : '提交审核' }}</button></div>
       </form>
       <div class="demand-grid">
-        <article v-for="demand in entries" :key="demand.id" class="subpage-panel demand-card">
+        <article v-for="demand in entries" :key="demand.id" :data-demand-id="demand.id" class="subpage-panel demand-card">
           <div class="demand-card-heading">
             <div><span class="demand-category">{{ demand.category_name }}</span><h2>{{ demand.name }}</h2></div>
-            <span class="status-pill" :data-state="demand.status">{{ demandStatus[demand.status] }}</span>
+            <span class="status-pill" :data-state="demand.status">{{ demandLabel(demand) }}</span>
           </div>
           <dl class="demand-metrics">
-            <div><dt>采购数量</dt><dd>{{ demand.quantity }} {{ demand.unit }}</dd></div>
-            <div><dt>截止日期</dt><dd>{{ demand.deadline }}</dd></div>
+            <div><dt>意向采购</dt><dd class="demand-quantity">{{ demand.quantity }} <small>{{ demand.unit }}</small></dd></div>
+            <div><dt>采购截止</dt><dd>{{ demand.deadline }}</dd><ExpiryBadge :end="demand.deadline" :status="demand.status" kind="demand" :today="today"/></div>
           </dl>
-          <p class="preserve demand-description">{{ demand.description }}</p>
+          <div class="demand-delivery"><HomeIcon name="pin"/><span>收货地区：<strong>{{ demand.delivery_region || '未填写' }}</strong></span></div>
+          <p :id="'demand-description-'+demand.id" class="preserve demand-description" :class="{'is-expanded':expandedDemands.has(demand.id)}">{{ demand.description }}</p>
+          <button type="button" class="text-btn demand-expand" :aria-expanded="expandedDemands.has(demand.id)" :aria-controls="'demand-description-'+demand.id" @click="toggleDemand(demand.id)">{{ expandedDemands.has(demand.id) ? '收起详情' : '查看详情' }}</button>
           <div class="demand-card-footer">
             <div class="user-cell"><span class="subpage-avatar">{{ demand.buyer_name.slice(0,1) }}</span>
               <span>{{ demand.buyer_name }}<small>@{{ demand.username }}</small></span></div>
-            <button v-if="user?.role === 'FARMER' && demand.status === 'APPROVED'" class="outline"
+            <button v-if="user?.role === 'FARMER' && demand.status === 'APPROVED' && demand.deadline>=today" class="outline"
               @click="emit('chat', { id: demand.buyer_id, name: demand.buyer_name })">私聊采购方</button>
+          </div>
+          <p class="demand-date muted">{{ demand.closed_at ? '关闭于 '+dateTime(demand.closed_at) : demand.updated_at ? '更新于 '+dateTime(demand.updated_at) : '发布于 '+dateTime(demand.created_at) }}</p>
+          <div v-if="page==='demands' && user?.id===demand.buyer_id && demand.status!=='CLOSED'" class="actions demand-owner-actions">
+            <button type="button" class="outline" :disabled="busy" @click="editDemand(demand)">{{ demand.status==='REJECTED' ? '修改后重提' : '修改需求' }}</button>
+            <button type="button" class="text-btn" :disabled="busy" @click="closeDemand(demand)">关闭需求</button>
           </div>
           <div v-if="demand.review_comment && scope !== 'public'" class="demand-review-note">
             <strong>审核意见</strong><p class="preserve">{{ demand.review_comment }}</p>
@@ -317,7 +371,7 @@ const demandStatus = { PENDING: '待审核', APPROVED: '审核通过', REJECTED:
     </template>
 
     <template v-else-if="page === 'chats'">
-      <PageHeading title="私聊"/>
+      <PageHeading title="私聊"><span class="muted" role="status">{{ {online:'● 实时连接中',connecting:'正在连接…',reconnecting:'连接中断，正在重连…',offline:'尚未连接'}[chatState.status] }}</span></PageHeading>
       <div class="subpage-panel chat-workspace">
         <aside class="chat-contact-list" aria-label="会话列表">
           <div class="chat-list-heading"><h2>消息</h2><span>{{ peers.length }}</span></div>
@@ -358,7 +412,7 @@ const demandStatus = { PENDING: '待审核', APPROVED: '审核通过', REJECTED:
               </div>
             </details>
             <textarea v-model="chatBody" aria-label="消息" placeholder="输入消息，聊聊供货与采购细节…" maxlength="1000" rows="3" @keydown="composerKeydown"></textarea>
-            <div class="chat-composer-bottom"><span class="chat-keyboard-hint">Ctrl + Enter 发送</span><span class="chat-character-count">{{ chatBody.length }} / 1000</span><button class="primary chat-send-button" :disabled="busy || (!chatBody.trim() && !attachment)">发送<HomeIcon name="send"/></button></div>
+            <div class="chat-composer-bottom"><span class="chat-keyboard-hint">Ctrl + Enter 发送</span><span class="chat-character-count">{{ chatBody.length }} / 1000</span><button class="primary chat-send-button" :disabled="busy || chatState.status !== 'online' || (!chatBody.trim() && !attachment)">发送<HomeIcon name="send"/></button></div>
           </form>
         </section>
         <div v-else class="chat-empty"><span class="chat-empty-icon"><HomeIcon name="chat"/></span><h2>选择一个会话</h2><p>从商品详情或采购需求联系对方，<br>在这里继续沟通。</p></div>
@@ -394,3 +448,24 @@ const demandStatus = { PENDING: '待审核', APPROVED: '审核通过', REJECTED:
     </template>
   </section>
 </template>
+
+<style scoped>
+.demand-card { display:flex; flex-direction:column; min-width:0; }
+.demand-card-heading h2 { line-height:1.5; overflow-wrap:anywhere; }
+.demand-card-heading .status-pill { flex-shrink:0; }
+.demand-metrics { padding:14px; background:#f4f7ee; border-radius:5px; align-items:start; }
+.demand-metrics dd.demand-quantity { font-size:25px; line-height:1.5; font-weight:700; color:#355c36; }
+.demand-quantity small { font-size:13px; font-weight:400; }
+.demand-delivery { display:flex; align-items:flex-start; gap:6px; font-size:12px; line-height:1.8; margin:14px 0 10px; color:#68765c; }
+.demand-delivery svg { width:15px; height:15px; margin-top:3px; flex-shrink:0; }
+.demand-delivery strong { color:#465a3d; font-weight:500; overflow-wrap:anywhere; }
+.demand-description { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; line-height:1.8; margin:0; flex:0 0 auto; }
+.demand-description.is-expanded { display:block; overflow:visible; }
+.demand-expand { align-self:flex-start; padding:5px 0; margin:3px 0 12px; font-size:12px; }
+.demand-card-footer { margin-top:auto; }
+.demand-date { font-size:11px; margin:10px 0 0; }
+.demand-owner-actions { border-top:1px solid var(--line); padding-top:12px; margin-top:12px; flex-wrap:wrap; }
+.demand-editor { scroll-margin-top:90px; }
+.demand-editor-hint { font-size:12px; line-height:1.8; margin-bottom:16px; }
+.demand-editor label small { font-size:11px; line-height:1.7; }
+</style>

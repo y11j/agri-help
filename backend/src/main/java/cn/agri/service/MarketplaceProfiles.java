@@ -18,18 +18,35 @@ public class MarketplaceProfiles {
             "鲜榨", List.of("水果", "橘", "梨"),
             "果汁", List.of("水果", "橘", "梨"),
             "烘焙", List.of("蛋", "小麦", "红薯"),
-            "粮食加工", List.of("粮油", "稻米", "玉米"));
+            "粮食加工", List.of("粮油", "稻米", "玉米"),
+            "米面", List.of("稻米", "小麦"),
+            "杂粮", List.of("玉米", "豆"),
+            "薯类", List.of("土豆", "红薯"),
+            "菌菇", List.of("香菇", "木耳"));
     private final JdbcTemplate db;
+    private final BuyerTagCatalog catalog;
 
-    public MarketplaceProfiles(JdbcTemplate db) {
+    public MarketplaceProfiles(JdbcTemplate db, BuyerTagCatalog catalog) {
         this.db = db;
+        this.catalog = catalog;
         new ResourceDatabasePopulator(new ClassPathResource("marketplace-schema.sql"))
                 .execute(Objects.requireNonNull(db.getDataSource()));
+        // Additive migration for existing MySQL 5.7/8 installations.
+        Map<String,String> demandColumns=Map.of("delivery_region","VARCHAR(120) NOT NULL DEFAULT ''",
+            "updated_at","TIMESTAMP NULL DEFAULT NULL","closed_at","TIMESTAMP NULL DEFAULT NULL");
+        demandColumns.forEach((column,definition)->{
+            Integer count=db.queryForObject("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='marketplace_demands' AND COLUMN_NAME=?",Integer.class,column);
+            if(count!=null && count==0) db.execute("ALTER TABLE marketplace_demands ADD COLUMN "+column+" "+definition);
+        });
     }
 
     public Map<String, Object> get(long userId) {
         return db.queryForList("SELECT tags, city_code FROM marketplace_profiles WHERE user_id=?", userId)
                 .stream().findFirst().orElseGet(() -> params("tags", "", "city_code", ""));
+    }
+
+    public void validateTags(String role, Map<String,Object> input) {
+        if (role.equals("BUYER")) catalog.validate(input.get("tags"));
     }
 
     public void save(long userId, String role, Map<String, Object> input) {
@@ -38,6 +55,7 @@ public class MarketplaceProfiles {
         String city = role.equals("FARMER")
                 ? Objects.toString(input.getOrDefault("city_code", previous.get("city_code")), "").trim() : "";
         check(tags.length() <= 240, "标签总长度不能超过240字");
+        if (role.equals("BUYER")) tags = catalog.validate(tags);
         check(city.isEmpty() || city.matches("[0-9]{6}"), "请选择有效城市");
         db.update("""
                 INSERT INTO marketplace_profiles(user_id,tags,city_code) VALUES (?,?,?)
@@ -47,7 +65,7 @@ public class MarketplaceProfiles {
 
     public static List<String> tags(Object value) {
         return Arrays.stream(Objects.toString(value, "").toLowerCase(Locale.ROOT).split("[,，、；;\\s]+"))
-                .filter(tag -> !tag.isBlank()).distinct().limit(16).toList();
+                .filter(tag -> !tag.isBlank()).distinct().toList();
     }
 
     public List<String> recommendationTerms(long userId) {

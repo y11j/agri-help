@@ -4,9 +4,9 @@ import ProductCard from './ProductCard.vue';
 import HomeIcon from './HomeIcon.vue';
 import './home-dashboard.css';
 
-defineProps({ products: Array, loading: Boolean, user: Object, unread: Number, inboxPreview: Array,
+defineProps({ recommendationMode: String, products: Array, loading: Boolean, user: Object, unread: Number, inboxPreview: Array,
   categories: Array, statusName: Function, money: Function, crop: Function, dateTime: Function });
-defineEmits(['navigate', 'category', 'detail', 'farmer', 'notification', 'login']);
+defineEmits(['navigate', 'category', 'detail', 'farmer', 'notification', 'login', 'recommendation']);
 const categoryIcons = { 1: 'fruit', 2: 'leaf', 3: 'grain', 4: 'egg', 5: 'basket' };
 const now = new Date();
 const dateLabel = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }).format(now);
@@ -15,7 +15,7 @@ const dateLabel = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeri
 <template>
   <div class="home-dashboard harvest-home">
     <div class="home-dayline">
-      <p><span class="home-live-dot"></span>{{ user ? user.name + '，欢迎回来' : '欢迎来到禾助农' }}</p>
+      <p><span class="home-live-dot"></span>{{ user ? user.name + '，欢迎回来' : '欢迎来到乡遇' }}</p>
       <time :datetime="now.toLocaleDateString('sv-SE')">{{ dateLabel }}</time>
     </div>
 
@@ -78,6 +78,11 @@ const dateLabel = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeri
         </div>
         <button class="home-all-products" @click="$emit('navigate', 'market')">查看全部<HomeIcon name="arrow"/></button>
       </div>
+      <div class="recommendation-tabs" role="group" aria-label="推荐类型">
+        <button v-for="[mode,label] in [['recommended','为你推荐'],['popular','热门采购'],['seasonal','当季鲜品'],['presale','预售好物']]" :key="mode"
+          :aria-pressed="recommendationMode === mode" :disabled="loading" @click="$emit('recommendation',mode)">{{ label }}</button>
+      </div>
+      <p class="muted recommendation-hint">{{ recommendationMode === 'recommended' ? '结合采购标签与收藏、购买偏好，发现合适货源。新用户优先展示热门与当季供应。' : recommendationMode === 'popular' ? '根据平台采购与收藏热度排序。' : recommendationMode === 'seasonal' ? '按当前月份筛选常见当季农产，具体成熟时间以产地说明为准。' : '提前发现供应开始日期在未来的农产品。' }}</p>
       <div v-if="loading" class="home-catalog-empty" role="status"><span class="home-empty-symbol"><HomeIcon name="sprout"/></span><h3>正在寻找田间好物…</h3><p>产地供应即将呈现。</p></div>
       <div v-else-if="!products.length" class="home-catalog-empty">
         <span class="home-empty-symbol"><HomeIcon name="basket"/></span>
@@ -91,6 +96,6 @@ const dateLabel = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeri
           @detail="$emit('detail', $event)" @farmer="$emit('farmer', $event)"/>
       </div>
     </section>
-    <footer class="home-signoff"><HomeIcon name="sprout"/><span>禾助农 · 让丰收被看见，让助农有回响。</span><span>连接产地与需求</span></footer>
+    <footer class="home-signoff"><HomeIcon name="sprout"/><span>乡遇 · 让丰收被看见，让助农有回响。</span><span>连接产地与需求</span></footer>
   </div>
 </template>

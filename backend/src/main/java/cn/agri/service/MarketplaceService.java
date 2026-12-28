@@ -18,14 +18,16 @@ public class MarketplaceService {
     private final ProductService products;
     private final MarketplaceProfiles profiles;
     private final MarketplaceInbox inbox;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     public MarketplaceService(JdbcTemplate db, UserService users, ProductService products,
-                              MarketplaceProfiles profiles, MarketplaceInbox inbox) {
+                              MarketplaceProfiles profiles, MarketplaceInbox inbox, org.springframework.context.ApplicationEventPublisher events) {
         this.db = db;
         this.users = users;
         this.products = products;
         this.profiles = profiles;
         this.inbox = inbox;
+        this.events = events;
     }
 
     public Map<String, Object> average(String name, String unit, Long exclude) {
@@ -59,7 +61,7 @@ public class MarketplaceService {
     public List<Map<String, Object>> demands(Map<String, Object> actor, String scope, long before, String keyword) {
         check(keyword.length() <= 100, "搜索词不能超过100字");
         String select = """
-                SELECT d.id,d.buyer_id,d.category_id,d.name,d.quantity,d.unit,d.deadline,d.description,d.status,
+                SELECT d.id,d.buyer_id,d.category_id,d.name,d.quantity,d.unit,d.deadline,d.description,d.status,d.delivery_region,d.updated_at,d.closed_at,
                        d.created_at,u.username,u.name buyer_name,c.name category_name,%s review_comment FROM marketplace_demands d
                 JOIN users u ON u.id=d.buyer_id JOIN categories c ON c.id=d.category_id
                 WHERE d.id<? AND (?='' OR LOCATE(?,d.name)>0 OR LOCATE(?,d.description)>0)
@@ -98,6 +100,40 @@ public class MarketplaceService {
         return demand;
     }
 
+    private Map<String,Object> demandInput(Map<String,Object> input) {
+        Map<String,Object> values=params("name",text(input,"name",100),"unit",text(input,"unit",10),
+            "description",text(input,"description",1500),"delivery_region",text(input,"delivery_region",120),
+            "quantity",number(input,"quantity",false),"deadline",date(text(input,"deadline",10)));
+        check(!((LocalDate)values.get("deadline")).isBefore(LocalDate.now()),"采购截止日期不能早于今天");
+        long category=positiveId(input,"category_id");
+        check(db.queryForObject("SELECT COUNT(*) FROM categories WHERE id=? AND enabled=1",Integer.class,category)==1,"分类不存在或已停用");
+        values.put("category_id",category);
+        return values;
+    }
+
+    @Transactional
+    public void editDemand(Map<String,Object> actor,long demandId,Map<String,Object> input) {
+        role(actor,"BUYER");
+        var old=found(db.queryForList("SELECT * FROM marketplace_demands WHERE id=? FOR UPDATE",demandId).stream().findFirst().orElse(null));
+        allowed(id(old,"buyer_id")==id(actor,"id"));
+        check(!"CLOSED".equals(old.get("status")),"已关闭的需求不能修改，请发布新需求");
+        var values=demandInput(input);
+        db.update("""
+            UPDATE marketplace_demands SET name=?,category_id=?,quantity=?,unit=?,deadline=?,description=?,delivery_region=?,
+                status='PENDING',review_comment='',updated_at=CURRENT_TIMESTAMP WHERE id=?
+            """,values.get("name"),values.get("category_id"),values.get("quantity"),values.get("unit"),values.get("deadline"),values.get("description"),values.get("delivery_region"),demandId);
+        inbox.sendToAdmins("DEMAND",demandId,"采购需求修改待审核："+values.get("name"));
+    }
+
+    @Transactional
+    public void closeDemand(Map<String,Object> actor,long demandId) {
+        role(actor,"BUYER");
+        var old=found(db.queryForList("SELECT * FROM marketplace_demands WHERE id=? FOR UPDATE",demandId).stream().findFirst().orElse(null));
+        allowed(id(old,"buyer_id")==id(actor,"id"));
+        check(!"CLOSED".equals(old.get("status")),"该采购需求已关闭");
+        db.update("UPDATE marketplace_demands SET status='CLOSED',closed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?",demandId);
+    }
+
     public List<Map<String, Object>> shareableProducts(Map<String, Object> actor, long peer, String name) {
         long uid = chatUser(actor);
         chatPeer(actor, peer);
@@ -113,20 +149,14 @@ public class MarketplaceService {
     @Transactional
     public long demand(Map<String, Object> actor, Map<String, Object> input) {
         role(actor, "BUYER");
-        String name = text(input, "name", 100);
-        String unit = text(input, "unit", 10);
-        String description = text(input, "description", 1500);
-        LocalDate deadline = date(text(input, "deadline", 10));
-        check(!deadline.isBefore(LocalDate.now()), "采购截止日期不能早于今天");
-        long category = positiveId(input, "category_id");
-        check(db.queryForObject("SELECT COUNT(*) FROM categories WHERE id=? AND enabled=1", Integer.class, category) == 1,
-                "分类不存在或已停用");
-        Object[] values = {id(actor, "id"), category, name, number(input, "quantity", false), unit, deadline, description};
+        var fields=demandInput(input);
+        String name=fields.get("name").toString();
+        Object[] values = {id(actor,"id"),fields.get("category_id"),name,fields.get("quantity"),fields.get("unit"),fields.get("deadline"),fields.get("description"),fields.get("delivery_region")};
         GeneratedKeyHolder key = new GeneratedKeyHolder();
         db.update(connection -> {
             var statement = connection.prepareStatement("""
-                    INSERT INTO marketplace_demands(buyer_id,category_id,name,quantity,unit,deadline,description)
-                    VALUES (?,?,?,?,?,?,?)
+                    INSERT INTO marketplace_demands(buyer_id,category_id,name,quantity,unit,deadline,description,delivery_region)
+                    VALUES (?,?,?,?,?,?,?,?)
                     """, Statement.RETURN_GENERATED_KEYS);
             for (int i = 0; i < values.length; i++) statement.setObject(i + 1, values[i]);
             return statement;
@@ -166,7 +196,7 @@ public class MarketplaceService {
         chatPeer(actor, peer);
         return db.queryForList("""
                 SELECT recent.*,p.name product_name FROM (
-                  SELECT id,sender_id,body,product_id,created_at FROM marketplace_messages
+                  SELECT id,sender_id,recipient_id,body,product_id,created_at FROM marketplace_messages
                   WHERE id<? AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))
                   ORDER BY id DESC LIMIT 50
                 ) recent LEFT JOIN products p ON p.id=recent.product_id ORDER BY recent.id
@@ -174,7 +204,7 @@ public class MarketplaceService {
     }
 
     @Transactional
-    public void message(Map<String, Object> actor, long peer, Map<String, Object> input) {
+    public Map<String,Object> message(Map<String, Object> actor, long peer, Map<String, Object> input) {
         long uid = chatUser(actor);
         Map<String, Object> other = chatPeer(actor, peer);
         String body = Objects.toString(input.get("body"), "").trim();
@@ -186,10 +216,27 @@ public class MarketplaceService {
             long farmer = actor.get("role").equals("FARMER") ? uid : id(other, "id");
             allowed(id(product, "owner_id") == farmer);
         }
-        db.update("""
-                INSERT INTO marketplace_messages(sender_id,recipient_id,body,product_id) VALUES (?,?,?,?)
-                """, uid, peer, body, productId);
+        GeneratedKeyHolder key=new GeneratedKeyHolder();
+        db.update(connection -> {
+            var statement=connection.prepareStatement("INSERT INTO marketplace_messages(sender_id,recipient_id,body,product_id) VALUES (?,?,?,?)",Statement.RETURN_GENERATED_KEYS);
+            statement.setObject(1,uid);statement.setObject(2,peer);statement.setObject(3,body);statement.setObject(4,productId);
+            return statement;
+        },key);
         inbox.send(peer, "CHAT", uid, actor.get("name") + " 发来一条私聊消息");
+        Map<String,Object> saved=db.queryForMap("SELECT m.*,p.name product_name FROM marketplace_messages m LEFT JOIN products p ON p.id=m.product_id WHERE m.id=?",Objects.requireNonNull(key.getKey()).longValue());
+        events.publishEvent(new cn.agri.web.ChatMessageEvent(saved));
+        return saved;
+    }
+
+    public List<Map<String,Object>> syncMessages(Map<String,Object> actor,long after) {
+        long uid=chatUser(actor);
+        check(after>=0,"消息游标无效");
+        return db.queryForList("""
+            SELECT m.*,p.name product_name FROM marketplace_messages m LEFT JOIN products p ON p.id=m.product_id
+            JOIN users sender ON sender.id=m.sender_id JOIN users recipient ON recipient.id=m.recipient_id
+            WHERE m.id>? AND (m.sender_id=? OR m.recipient_id=?) AND sender.enabled=1 AND recipient.enabled=1
+            ORDER BY m.id LIMIT 200
+            """,after,uid,uid);
     }
 
     private Map<String, Object> chatPeer(Map<String, Object> actor, long peer) {
