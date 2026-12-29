@@ -56,7 +56,6 @@ const categoryIcons = { 1: 'fruit', 2: 'leaf', 3: 'grain', 4: 'egg', 5: 'basket'
           <h3>{{ user ? '暂无消息' : '登录查看消息' }}</h3>
           <button v-if="!user" class="home-login-button" @click="$emit('login')">登录 / 注册<HomeIcon name="arrow"/></button>
         </div>
-        <button class="home-inbox-footer" @click="$emit('navigate', 'inbox')"><span>查看全部</span><HomeIcon name="arrow"/></button>
       </section>
     </div>
 

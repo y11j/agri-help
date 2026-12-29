@@ -2,7 +2,7 @@
 import { ref } from 'vue';
 import UserAvatar from './UserAvatar.vue';
 import HomeIcon from './HomeIcon.vue';
-defineProps({ user: Object, page: String, unread: Number, roles: Object });
+defineProps({ user: Object, page: String, unread: Number, chatUnread:Number, roles: Object });
 const emit = defineEmits(['navigate', 'farmer', 'login', 'logout']);
 const menu = ref(null);
 function choose(page) {
@@ -17,7 +17,7 @@ function choose(page) {
     <nav aria-label="主导航">
       <button :class="{ active: page === 'home' }" @click="choose('home')"><HomeIcon name="home"/>首页</button>
       <button :class="{ active: page === 'market' }" @click="choose('market')"><HomeIcon name="grid"/>供需大厅</button>
-      <button v-if="user?.role !== 'ADMIN'" :class="{ active: page === 'chats' }" @click="choose('chats')"><HomeIcon name="chat"/>私聊</button>
+      <button v-if="user?.role !== 'ADMIN'" :class="{ active: page === 'chats' }" @click="choose('chats')"><HomeIcon name="chat"/>私聊<span v-if="chatUnread" class="chat-unread-dot" aria-label="有未读私聊"></span></button>
       <button :class="{ active: page === 'inbox' }" @click="choose('inbox')"><HomeIcon name="mail"/>收件箱 <b v-if="unread" class="nav-unread">{{ unread }}</b></button>
       <p class="workspace-nav-label">工作台</p>
       <button v-if="!user || user.role === 'FARMER'" :class="{ active: page === 'mine' }" @click="choose('mine')"><HomeIcon name="leaf"/>我的发布</button>
@@ -50,3 +50,7 @@ function choose(page) {
     </div>
   </header>
 </template>
+
+<style scoped>
+.chat-unread-dot { width:8px; height:8px; border-radius:50%; background:#e65345; flex-shrink:0; margin-left:auto; }
+</style>

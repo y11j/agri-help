@@ -44,12 +44,12 @@ public class MarketplaceInbox {
     public List<Map<String, Object>> list(long recipient, long before) {
         return db.queryForList("""
                 SELECT id,kind,target_id,message,created_at,read_at FROM marketplace_inbox
-                WHERE recipient_id=? AND id<? ORDER BY id DESC LIMIT 50
+                WHERE recipient_id=? AND kind<>'CHAT' AND id<? ORDER BY id DESC LIMIT 50
                 """, recipient, before);
     }
 
     public long unread(long recipient) {
-        return db.queryForObject("SELECT COUNT(*) FROM marketplace_inbox WHERE recipient_id=? AND read_at IS NULL", Long.class, recipient);
+        return db.queryForObject("SELECT COUNT(*) FROM marketplace_inbox WHERE recipient_id=? AND kind<>'CHAT' AND read_at IS NULL", Long.class, recipient);
     }
 
     public void read(long recipient, long id) {

@@ -166,6 +166,7 @@ public class ProductService {
         BigDecimal quantity = number(input, "quantity", false);
         check(quantity.compareTo(availableQuantity(product)) <= 0, "售出数量不能超过可售库存（已扣除进行中订单的预留数量）");
         deductStock(pid, quantity);
+        ai.invalidate("PRODUCT",pid);
         log.info("Manual sale product={} quantity={} actor={}", pid, quantity, actor.get("id"));
     }
 
@@ -199,6 +200,7 @@ public class ProductService {
         check(List.of("APPROVED", "REJECTED").contains(result), "审核结果无效");
         String comment = reviewComment(input, result);
         products.updateStatus(params("id", pid, "status", result));
+        ai.invalidate("PRODUCT",pid);
         reviews.insert(params("product_id", pid, "admin_id", id(actor, "id"), "result", result, "comment", comment));
         boolean approved = result.equals("APPROVED");
         inbox.send(id(p, "owner_id"), "PRODUCT", pid,
@@ -220,5 +222,6 @@ public class ProductService {
         noActive(pid);
         if (next.equals("SOLD")) deductStock(pid, new BigDecimal(p.get("quantity").toString()));
         else products.updateStatus(params("id", pid, "status", next));
+        ai.invalidate("PRODUCT",pid);
     }
 }

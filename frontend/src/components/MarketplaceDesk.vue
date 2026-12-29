@@ -100,22 +100,41 @@ const attachment = ref(props.context?.attachment ?? props.context?.product?.id ?
 const shareables = ref(props.context?.product ? [props.context.product] : []);
 const productSearch = ref('');
 const productPickerOpen=ref(false), productSearchLoading=ref(false), productSearchError=ref('');
+const productPicker=ref(null),productPickerToggle=ref(null);
+function closeProductPickerOutside(event) {
+  if(productPickerOpen.value && !productPicker.value?.contains(event.target) && !productPickerToggle.value?.contains(event.target))productPickerOpen.value=false;
+}
 const selectedProduct=ref(props.context?.product || null);
 let productSearchTimer, productSearchRequest=0;
 function chooseProduct(product){ selectedProduct.value=product; attachment.value=product.id; productPickerOpen.value=false; }
+function viewPickerProduct(product){ productPickerOpen.value=false; emit('product',product); }
 function removeProduct(){ selectedProduct.value=null; attachment.value=''; }
 watch(productSearch,()=>{clearTimeout(productSearchTimer);productSearchTimer=setTimeout(()=>loadShareables(),250);});
 defineExpose({
   navigationContext: () => ({ ...props.context, peer: peer.value, draft: chatBody.value, attachment: attachment.value, product:selectedProduct.value })
 });
 let refreshTimer;
+async function loadChatPeers() {
+  const [list,unread]=await Promise.all([api('/chats'),api('/chats/unread')]);
+  const counts=new Map(unread.peers.map(item=>[item.peer_id,item.unread]));
+  peers.value=list.map(item=>({...item,unread:counts.get(item.id)||0}));
+}
+async function markDisplayedChatRead() {
+  if(props.page!=='chats' || document.hidden || !peer.value || !messages.value.length)return;
+  const selected=peer.value.id;
+  await api('/chats/'+selected+'/read','POST',{through:messages.value.at(-1).id});
+  window.dispatchEvent(new Event('chat-read'));
+  await loadChatPeers();
+}
+function chatVisibilityChanged() {if(!document.hidden)markDisplayedChatRead().catch(()=>{});}
 function receiveMessage(event) {
   if (props.page !== 'chats') return;
   const message = event.detail;
   const belongs = peer.value && ((message.sender_id === props.user.id && message.recipient_id === peer.value.id) || (message.recipient_id === props.user.id && message.sender_id === peer.value.id));
   if (belongs && !messages.value.some(item => item.id === message.id)) messages.value = [...messages.value, message].sort((a,b) => a.id-b.id);
+  if(belongs)markDisplayedChatRead().catch(()=>{});
   clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(() => api('/chats').then(result => peers.value = result).catch(() => {}), 150);
+  refreshTimer = setTimeout(() => loadChatPeers().catch(() => {}), 150);
 }
 function reconnected() {
   if (props.page === 'chats') loadMessages().catch(failure => error.value = failure.message);
@@ -225,6 +244,7 @@ async function loadMessages(before = null) {
   const merged = new Map(messages.value.map(message => [message.id, message]));
   for (const message of result) merged.set(message.id, message);
   messages.value = [...merged.values()].sort((a,b) => a.id-b.id);
+  await markDisplayedChatRead();
 }
 
 async function loadShareables() {
@@ -266,7 +286,7 @@ async function send() {
     attachment.value = '';
     selectedProduct.value=null;
     await loadMessages();
-    peers.value = await api('/chats');
+    await loadChatPeers();
     await nextTick();
     if (thread.value) thread.value.scrollTop = thread.value.scrollHeight;
   });
@@ -283,6 +303,8 @@ async function post() {
 }
 
 onMounted(async () => {
+  document.addEventListener('visibilitychange',chatVisibilityChanged);
+  document.addEventListener('pointerdown',closeProductPickerOutside,true);
   window.addEventListener('chat-message', receiveMessage);
   window.addEventListener('chat-ready', reconnected);
   await action(async () => {
@@ -290,7 +312,7 @@ onMounted(async () => {
     if (props.page === 'inbox') await listInbox();
     if (props.page === 'farmer') farmer.value = await api('/farmers/' + props.context.farmerId);
     if (props.page === 'chats') {
-      peers.value = await api('/chats');
+      await loadChatPeers();
       const existing = peers.value.find(item => item.id === peer.value?.id);
       if (existing) peer.value = existing;
       if (peer.value) await Promise.all([loadMessages(), loadShareables()]);
@@ -302,6 +324,8 @@ onMounted(async () => {
   }
 });
 onUnmounted(() => {
+  document.removeEventListener('visibilitychange',chatVisibilityChanged);
+  document.removeEventListener('pointerdown',closeProductPickerOutside,true);
   clearTimeout(productSearchTimer);
   productSearchRequest++;
   clearTimeout(refreshTimer);
@@ -324,7 +348,7 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
     <p v-if="error" class="market-error" role="alert">{{ error }}</p>
 
     <template v-if="page === 'demands' || page === 'demandReview' || scope === 'notification'">
-      <PageHeading v-if="!embedded"
+      <PageHeading v-if="!embedded" :hide-title="!!context?.own"
         :title="scope === 'notification' ? '采购需求通知' : page === 'demandReview' ? '采购需求审核' : context?.own ? '我的需求' : '采购需求'">
         <button v-if="scope === 'notification'" class="outline" @click="returnToInbox">返回收件箱</button>
         <button v-if="page==='demands' || page==='demandReview'" type="button" class="outline" :disabled="busy" @click="action(() => listDemands())">刷新列表</button>
@@ -398,13 +422,13 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
     </template>
 
     <template v-else-if="page === 'inbox'">
-      <PageHeading title="收件箱">
-        <button class="outline" :disabled="busy" @click="action(listInbox)">刷新通知</button>
-      </PageHeading>
       <section class="subpage-panel inbox-list">
+        <div class="inbox-toolbar">
         <div class="subpage-tabs">
           <button :class="{ selected: !unreadOnly }" @click="unreadOnly = false">全部消息</button>
           <button :class="{ selected: unreadOnly }" @click="unreadOnly = true">未读 <small>{{ inboxTotal }}</small></button>
+        </div>
+        <button type="button" class="inbox-refresh" title="刷新通知" aria-label="刷新通知" :aria-busy="busy" :disabled="busy" @click="action(listInbox)"><HomeIcon name="refresh"/></button>
         </div>
         <button v-for="notification in inboxEntries" :key="notification.id" class="inbox-row"
           :class="{ unread: !notification.read_at }" :disabled="busy" @click="openNotification(notification)">
@@ -421,7 +445,7 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
     </template>
 
     <template v-else-if="page === 'chats'">
-      <PageHeading title="私聊"><span v-if="chatState.status !== 'online'" class="muted" role="status">{{ {online:'● 实时连接中',connecting:'正在连接…',reconnecting:'连接中断，正在重连…',offline:'尚未连接'}[chatState.status] }}</span></PageHeading>
+      <p v-if="chatState.status !== 'online'" class="muted" role="status">{{ {online:'● 实时连接中',connecting:'正在连接…',reconnecting:'连接中断，正在重连…',offline:'尚未连接'}[chatState.status] }}</p>
       <div class="subpage-panel chat-workspace">
         <aside class="chat-contact-list" aria-label="会话列表">
           <div class="chat-list-heading"><h2>消息</h2><span>{{ peers.length }}</span></div>
@@ -434,6 +458,7 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
               :class="{ selected: peer?.id === item.id }" :aria-pressed="peer?.id === item.id" :disabled="busy" @click="pickPeer(item)">
               <UserAvatar class="subpage-avatar" :src="item.avatar"/>
               <span class="chat-contact-copy"><strong>{{ item.name }}</strong><small>{{ item.username ? '@' + item.username : '' }}</small></span>
+              <span v-if="item.unread" class="contact-unread-dot" aria-label="有未读消息"></span>
             </button>
             <div v-if="!visiblePeers.length && !peer" class="chat-list-empty"><HomeIcon name="chat"/><strong>{{ peerSearch ? '没有匹配的联系人' : '暂无会话' }}</strong></div>
           </div>
@@ -463,19 +488,20 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
             <div v-if="!messages.length" class="chat-conversation-start"><HomeIcon name="sprout"/><strong>从一句问候，开始对接</strong><span>可以沟通数量、价格和提货安排。</span></div>
           </div>
           <form class="chat-composer" @submit.prevent="send">
-            <button type="button" class="text-btn product-picker-toggle" :aria-expanded="productPickerOpen" @click="productPickerOpen=!productPickerOpen;productPickerOpen && loadShareables()"><HomeIcon name="basket"/>{{ attachment ? '更换商品' : '分享商品' }}</button>
-            <div v-if="productPickerOpen" class="chat-product-picker">
+            <button ref="productPickerToggle" type="button" class="text-btn product-picker-toggle" :aria-expanded="productPickerOpen" @click="productPickerOpen=!productPickerOpen;productPickerOpen && loadShareables()"><HomeIcon name="basket"/>{{ attachment ? '更换商品' : '分享商品' }}</button>
+            <div v-if="productPickerOpen" ref="productPicker" class="chat-product-picker">
               <input v-model="productSearch" aria-label="搜索当前农户商品" placeholder="搜索商品名称" maxlength="100" @keydown.enter.prevent="loadShareables" @keydown.esc.prevent.stop="productPickerOpen=false">
               <p v-if="productSearchLoading" role="status">加载中…</p>
               <p v-else-if="productSearchError" role="alert">{{ productSearchError }} <button type="button" @click="loadShareables">重试</button></p>
               <div v-else-if="shareables.length" class="chat-product-results" aria-label="商品搜索结果">
-                <button v-for="product in shareables" :key="product.id" type="button" :aria-label="'选择'+product.name+'，'+product.origin+'，商品'+product.id" :disabled="busy" @click="chooseProduct(product)">
-                  <ProductIdentity :product="product" show-period show-number/><span class="product-pick-action">选择</span>
-                </button>
+                <div v-for="product in shareables" :key="product.id" class="chat-product-option" role="group" :aria-label="product.name+'，商品'+product.id">
+                  <ProductIdentity :product="product" compact show-quantity show-number/>
+                  <div class="product-pick-actions"><button type="button" class="text-btn product-pick-action" :disabled="busy" :aria-label="'查看'+product.name+'详情'" @click="viewPickerProduct(product)">详情</button><button type="button" class="text-btn product-pick-action" :disabled="busy" :aria-label="'选择'+product.name+'，商品'+product.id" @click="chooseProduct(product)">选择</button></div>
+                </div>
               </div>
               <p v-else role="status">{{ productSearch.trim() ? '没有匹配的商品' : '暂无可分享商品' }}</p>
             </div>
-            <div v-if="attachment && selectedProduct" class="chat-selected-product"><ProductIdentity :product="selectedProduct" show-number/><button type="button" :disabled="busy" aria-label="移除已选商品" @click="removeProduct">×</button></div>
+            <div v-if="attachment && selectedProduct" class="chat-selected-product"><ProductIdentity :product="selectedProduct" compact show-quantity show-number/><button type="button" :disabled="busy" aria-label="移除已选商品" @click="removeProduct">×</button></div>
             <textarea v-model="chatBody" aria-label="消息" placeholder="输入消息，聊聊供货与采购细节…" maxlength="1000" rows="3" @keydown="composerKeydown"></textarea>
             <div class="chat-composer-bottom"><InfoTip label="发送快捷键" text="Ctrl 或 Cmd + Enter 发送。"/><span class="chat-character-count">{{ chatBody.length }} / 1000</span><button class="primary chat-send-button" :disabled="busy || chatState.status !== 'online' || (!chatBody.trim() && !attachment)">发送<HomeIcon name="send"/></button></div>
           </form>
@@ -531,6 +557,12 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
 </template>
 
 <style scoped>
+.contact-unread-dot { width:7px; height:7px; border-radius:50%; background:#e65345; margin-left:auto; flex-shrink:0; }
+.inbox-toolbar { display:flex; align-items:center; gap:12px; margin-bottom:16px; border-bottom:1px solid var(--line); }
+.workspace .inbox-toolbar .subpage-tabs { flex:1; min-width:0; margin:0; border:0; }
+.inbox-refresh { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; padding:6px; margin-bottom:5px; border:1px solid var(--line); border-radius:4px; background:transparent; color:var(--green); }
+.inbox-refresh:hover { background:#edf3e7; }
+.inbox-refresh .home-icon { width:18px; height:18px; }
 .post-editor-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:16px; }
 .post-editor-actions > button.primary { margin-left:auto; }
 .post-upload-label { position:relative; display:inline-flex; align-items:center; overflow:hidden; margin:0; padding:8px 14px; border:1px solid #cedcc5; border-radius:3px; color:#315b38; cursor:pointer; }

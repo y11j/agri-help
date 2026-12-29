@@ -1,69 +1,173 @@
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api } from '../api.js';
 import InfoTip from './InfoTip.vue';
-const props=defineProps({kind:String});
-const emit=defineEmits(['changed']);
-const status=ref(null),error=ref(''),busy=ref(false),message=ref('');
-const labels={QUEUED:'等待AI审核',PROCESSING:'AI审核中',APPROVED:'AI已通过',REJECTED:'AI已驳回',HUMAN:'人工复查',STALE:'已失效'};
-let timer,previous=new Map(),disposed=false,fetching=false;
-async function refresh(){
-  if(fetching)return;fetching=true;
-  try{
-    const data=await api('/admin/ai-reviews?kind='+props.kind);
-    if(disposed)return;
-    const completed=data.items.some(item=>['APPROVED','REJECTED'].includes(item.state)&&previous.has(item.id)&&previous.get(item.id)!==item.state);
-    previous=new Map(data.items.map(item=>[item.id,item.state]));status.value=data;error.value='';
-    if(completed)emit('changed');
-  }catch(failure){if(!disposed)error.value=failure.message;}
-  finally{fetching=false;}
+import ReviewDialog from './ReviewDialog.vue';
+const props = defineProps({ kind: { type: String, required: true } });
+const emit = defineEmits(['changed']);
+const status = ref(null), error = ref(''), busy = ref(false), message = ref(''), filter = ref('ALL');
+const selected = ref(null), detail = ref(null), reviewRequest = ref(null);
+const labels = { QUEUED: '等待AI审核', PROCESSING: 'AI审核中', APPROVED: 'AI已通过', REJECTED: 'AI已驳回', HUMAN: '待人工复查', STALE: '已失效' };
+const decisions = { APPROVE: '建议通过', REJECT: '建议驳回', HUMAN: '建议人工复查' };
+const fields = { name: '名称', category: '分类', origin: '产地', quantity: '数量', unit: '单位', price: '单价（元）', reason: '滞销说明', supply_start: '供应开始', supply_date: '供应截止', deadline: '采购截止', description: '采购说明', delivery_region: '收货地区' };
+const items = computed(() => (status.value?.items || []).filter(item => filter.value === 'ALL' || (filter.value === 'HUMAN' ? item.state === 'HUMAN' && item.target_status === 'PENDING' : ['QUEUED', 'PROCESSING'].includes(item.state) && item.target_status === 'PENDING')));
+let timer, previous = new Map(), initialized = false, disposed = false, fetching = false, generation = 0;
+const route = suffix => '/admin/ai-reviews' + suffix + '?kind=' + encodeURIComponent(props.kind);
+const percent = value => (Number(value) * 100).toFixed(1) + '%';
+const time = value => {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', { hour12: false });
+};
+async function refresh() {
+  if (fetching) return;
+  fetching = true;
+  const requestGeneration = generation;
+  try {
+    const data = await api(route(''));
+    if (disposed || requestGeneration !== generation) return;
+    const completed = initialized && data.items.some(item => {
+      const old = previous.get(item.id);
+      return (['APPROVED', 'REJECTED'].includes(item.state) && old?.state !== item.state) || (old && old.target_status !== item.target_status);
+    });
+    previous = new Map(data.items.map(item => [item.id, item]));
+    initialized = true; status.value = data; error.value = '';
+    if (completed) emit('changed');
+  } catch (failure) { if (!disposed && requestGeneration === generation) error.value = failure.message; }
+  finally { fetching = false; }
 }
-async function queue(){
-  if(busy.value)return;busy.value=true;message.value='';error.value='';
-  try{const result=await api('/admin/ai-reviews/queue?kind='+props.kind,'POST');message.value=result.count?'已加入 '+result.count+' 条审核任务':'暂无可加入的待审核内容';await refresh();}
-  catch(failure){error.value=failure.message;}finally{busy.value=false;}
+async function mutate(work) {
+  if (busy.value) return;
+  busy.value = true; message.value = ''; error.value = '';
+  try { await work(); await refresh(); }
+  catch (failure) { error.value = failure.message; }
+  finally { busy.value = false; }
 }
-defineExpose({refresh});
-onMounted(()=>{refresh();timer=setInterval(()=>{if(!document.hidden)refresh();},8000);});
-onUnmounted(()=>{disposed=true;clearInterval(timer);});
+function queue() {
+  return mutate(async () => {
+    const result = await api(route('/queue'), 'POST');
+    message.value = result.count ? '已加入 ' + result.count + ' 条审核任务' : '暂无可加入的内容；已分析的内容可逐条重新分析';
+  });
+}
+function retry(item) {
+  return mutate(async () => {
+    await api(route('/' + item.target_id + '/retry'), 'POST');
+    message.value = '已重新加入审核队列';
+    if (selected.value === item.id) { selected.value = null; detail.value = null; }
+  });
+}
+async function inspect(item) {
+  if (selected.value === item.id) { selected.value = null; detail.value = null; return; }
+  selected.value = item.id; detail.value = null; error.value = '';
+  const requestGeneration = generation;
+  try {
+    const result = await api(route('/' + item.target_id));
+    if (!disposed && requestGeneration === generation && selected.value === item.id) detail.value = result;
+  } catch (failure) { if (!disposed && requestGeneration === generation) { error.value = failure.message; selected.value = null; } }
+}
+function openReview(item, result) { reviewRequest.value = { item, result }; }
+async function submitReview(comment) {
+  const { item, result } = reviewRequest.value;
+  await api((props.kind === 'PRODUCT' ? '/products/' : '/demands/') + item.target_id + '/review', 'POST', { result, comment });
+}
+async function reviewCompleted() {
+  reviewRequest.value = null; selected.value = null; detail.value = null;
+  message.value = '人工审核已提交';
+  await refresh(); emit('changed');
+}
+watch(() => props.kind, () => {
+  generation++; previous = new Map(); initialized = false; status.value = null;
+  selected.value = null; detail.value = null; reviewRequest.value = null;
+  message.value = ''; error.value = ''; filter.value = 'ALL'; refresh();
+});
+defineExpose({ refresh });
+onMounted(() => { refresh(); timer = setInterval(() => { if (!document.hidden) refresh(); }, 5000); });
+onUnmounted(() => { disposed = true; generation++; clearInterval(timer); });
 </script>
 
 <template>
-  <div class="ai-review-panel">
+  <section class="ai-review-panel" aria-label="AI辅助审核">
     <div class="ai-review-heading">
-      <strong>AI审核</strong>
-      <span>{{ !status?'读取中…':status.ready?'DeepSeek · 已启用':!status.configured?'未配置Key':'未启用' }}</span>
-      <InfoTip label="AI审核规则" text="明确合格且置信度达标才自动通过；疑似违规、不确定、图片无法确认或接口异常均转人工。AI结果只适用于对应版本，人工审核优先。"/>
-      <button class="outline small" :disabled="busy || !status?.ready" @click="queue">{{ busy?'加入中…':'AI审核待审内容' }}</button>
+      <strong>AI辅助审核</strong>
+      <span>{{ !status ? '读取中…' : status.ready ? status.model + ' · 已启用' : !status.configured ? '未配置Key' : '未启用' }}</span>
+      <InfoTip label="AI审核规则" text="信息明确合格、图片已核对且置信度达标才自动通过；建议驳回、不确定、低置信度或接口异常均由管理员复核。人工处理后原AI任务立即失效。"/>
+      <button type="button" class="outline small" :disabled="busy || !status?.ready" @click="queue">{{ busy ? '处理中…' : 'AI审核待审内容' }}</button>
+      <button type="button" class="text-btn" @click="refresh">刷新</button>
     </div>
-    <p v-if="error" class="ai-error" role="alert">{{ error }} <button type="button" class="text-btn" @click="refresh">重试</button></p>
+    <p v-if="status" class="ai-policy">自动通过阈值 {{ percent(status.threshold) }} · AI建议驳回须人工确认</p>
+    <p v-if="status && !status.ready">请在后端配置 DeepSeek Key 并启用 AI 审核，重启后端后生效。当前可继续人工审核。</p>
+    <div v-if="status?.summary" class="ai-counts" aria-label="待审统计">
+      <span>待审核 <b>{{ status.summary.pending }}</b></span><span>排队 <b>{{ status.summary.queued }}</b></span>
+      <span>分析中 <b>{{ status.summary.processing }}</b></span><span>人工复查 <b>{{ status.summary.human }}</b></span>
+      <span>待加入 <b>{{ status.summary.unqueued }}</b></span>
+    </div>
+    <p v-if="error" class="ai-error" role="alert">{{ error }} <button type="button" class="text-btn" @click="refresh">刷新状态</button></p>
     <p v-if="message" role="status">{{ message }}</p>
-    <details v-if="status?.items.length">
-      <summary>审核记录 <span>{{ status.items.filter(item=>item.state==='HUMAN' && item.target_status==='PENDING').length }} 条待人工复查</span></summary>
+    <details v-if="status?.items.length" open>
+      <summary>最近审核记录（最多100条，每条内容显示最新任务）</summary>
+      <div class="ai-filters" aria-label="审核记录筛选">
+        <button v-for="option in [['ALL','全部'],['HUMAN','待人工复查'],['ACTIVE','排队及分析中']]" :key="option[0]" type="button" class="text-btn" :aria-pressed="filter === option[0]" @click="filter = option[0]">{{ option[1] }}</button>
+      </div>
       <div class="ai-review-records">
-        <article v-for="item in status.items" :key="item.id">
-          <div><strong>{{ item.name }}</strong><small>#{{ item.target_id }}</small>
-            <span class="ai-state">{{ item.target_status!=='PENDING' && ['HUMAN','QUEUED','PROCESSING'].includes(item.state)?'已由人工处理':labels[item.state] }}</span></div>
+        <p v-if="!items.length">当前筛选下没有审核任务。</p>
+        <article v-for="item in items" :key="item.id">
+          <div class="ai-record-heading"><strong>{{ item.name }}</strong><small>#{{ item.target_id }}</small>
+            <span class="ai-state" :class="{ 'ai-human': item.state === 'HUMAN' && item.target_status === 'PENDING' }">{{ labels[item.state] }}</span>
+          </div>
+          <p v-if="item.decision"><b>{{ decisions[item.decision] }}</b><span v-if="item.confidence !== null"> · 置信度 {{ percent(item.confidence) }}</span></p>
           <p v-if="item.reason">{{ item.reason }}</p>
-          <small v-if="item.confidence!==null">AI置信度 {{ Math.round(Number(item.confidence)*100) }}% · {{ item.model }}</small>
+          <small>{{ time(item.finished_at || item.created_at) }}<template v-if="item.model"> · {{ item.model }}</template></small>
+          <div class="ai-actions">
+            <button type="button" class="text-btn" :aria-expanded="selected === item.id" @click="inspect(item)">{{ selected === item.id ? '收起详情' : '查看内容与历史' }}</button>
+            <button v-if="item.target_status === 'PENDING' && !['QUEUED','PROCESSING'].includes(item.state)" type="button" class="outline small" :disabled="busy || !status.ready" @click="retry(item)">重新分析</button>
+          </div>
+          <div v-if="selected === item.id" class="ai-inspection">
+            <p v-if="!detail" role="status">正在读取内容…</p>
+            <template v-else>
+              <p>当前内容 · {{ detail.target_status === 'PENDING' ? '待审核' : '已处理' }}</p>
+              <img v-if="detail.snapshot.image" :src="detail.snapshot.image" alt="待审核商品图片" loading="lazy"/>
+              <dl><template v-for="(label, field) in fields" :key="field"><template v-if="detail.snapshot[field] !== undefined"><dt>{{ label }}</dt><dd>{{ detail.snapshot[field] }}</dd></template></template></dl>
+              <p v-if="detail.snapshot.owner_enabled !== '1' || detail.snapshot.category_enabled !== '1'" class="ai-error">发布账号或分类已停用，请核实后处理。</p>
+              <div v-if="detail.target_status === 'PENDING' && item.target_status === 'PENDING'" class="ai-actions">
+                <button type="button" class="primary small" :disabled="busy" @click="openReview(item, 'APPROVED')">人工确认通过</button>
+                <button type="button" class="outline small" :disabled="busy" @click="openReview(item, 'REJECTED')">人工驳回</button>
+              </div>
+              <details><summary>历史任务（最近30次）</summary><ol class="ai-history"><li v-for="job in detail.history" :key="job.id">{{ labels[job.state] }} · {{ time(job.created_at) }}<span v-if="job.decision"> · {{ decisions[job.decision] }}</span><p>{{ job.reason || '等待分析结果' }}</p></li></ol></details>
+            </template>
+          </div>
         </article>
       </div>
     </details>
-  </div>
+    <p v-else-if="status">暂无AI审核记录。</p>
+    <ReviewDialog v-if="reviewRequest" :result="reviewRequest.result" :subject="reviewRequest.item.name"
+      :initial-comment="reviewRequest.item.decision ? reviewRequest.item.reason : ''" :submit="submitReview" @cancel="reviewRequest = null" @complete="reviewCompleted"/>
+  </section>
 </template>
 
 <style scoped>
-.ai-review-panel { margin:0 0 18px; padding:12px 0; border-bottom:1px solid #dce5da; color:#34543d; font-size:13px; }
-.ai-review-heading { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
-.ai-review-heading>button { margin-left:auto; }
-.ai-review-panel p { margin:8px 0 0; }
+.ai-review-panel { margin:0 0 18px; padding:16px; border:1px solid #dce5da; border-radius:4px; background:#fffefa; color:#34543d; font-size:13px; }
+.ai-review-heading,.ai-record-heading,.ai-actions,.ai-counts,.ai-filters { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.ai-review-heading>button.outline { margin-left:auto; }
+.ai-review-panel p { margin:8px 0; overflow-wrap:anywhere; }
+.ai-policy,.ai-review-records small { color:#6b786a; }
+.ai-counts { margin:12px 0; gap:16px; }
+.ai-counts b { margin-left:4px; }
 .ai-review-panel details { margin-top:10px; }
 .ai-review-panel summary { cursor:pointer; }
-.ai-review-panel summary>span { margin-left:12px; color:#7a6a3f; }
-.ai-review-records { max-height:320px; overflow:auto; margin-top:8px; }
-.ai-review-records article { padding:10px 4px; border-top:1px solid #e5ebdf; }
-.ai-review-records article>div { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.ai-filters { margin-top:10px; }
+.ai-filters button { border:0; border-bottom:2px solid transparent; border-radius:0; }
+.ai-filters button[aria-pressed="true"] { border-bottom-color:#234b36; font-weight:700; }
+.ai-review-records { max-height:560px; overflow:auto; margin-top:8px; }
+.ai-review-records article { padding:12px 4px; border-top:1px solid #e5ebdf; }
 .ai-state { margin-left:auto; }
-.ai-review-records small { color:#78846e; }
+.ai-human { color:#8a591c; }
+.ai-actions { margin-top:10px; }
 .ai-error { color:#a43f36; }
+.ai-inspection { margin-top:12px; padding:12px; background:#edf3e8; }
+.ai-inspection img { max-width:220px; width:100%; max-height:180px; object-fit:contain; }
+dl { display:grid; grid-template-columns:90px minmax(0,1fr); gap:8px; }
+dt { color:#6b786a; } dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.ai-history { padding-left:20px; }
+.ai-history li { padding:6px 0; }
+@media(max-width:640px) { .ai-review-panel { padding:12px; } .ai-review-heading>button.outline { margin-left:0; } }
 </style>

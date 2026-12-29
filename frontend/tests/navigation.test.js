@@ -93,7 +93,7 @@ test('market applies all draft filters together, rejects reversed prices and cle
   await instance.applyMarketFilters();
   assert.equal(requests, 1);
   assert.equal(instance.currentPage, 1);
-  assert.deepEqual(instance.query, { category_id: '1', origin: '广东', min_price: '0', max_price: '10', available: 'yes', sort: 'price_asc', name: '已搜索商品' });
+  assert.deepEqual(instance.query, { category_id: '1', origin: '广东', min_price: '0', max_price: '10', available: 'yes', sort: 'price_asc', name: '苹果' });
   instance.marketFilters.min_price = '20';
   assert.equal(instance.query.min_price, '0', 'editing a draft must not change pagination filters');
   await instance.applyMarketFilters();
@@ -142,6 +142,7 @@ test('sorting tags take effect immediately and survive applying other filters', 
   let requests = 0;
   instance.loadProducts = async () => { requests++; };
   instance.query = { name: '苹果', origin: '广东', selection: 'seasonal' };
+  instance.keyword = '苹果';
   instance.marketFilters = { origin: '北京' };
   instance.currentPage = 3;
   await instance.chooseMarketSort('price_asc');
@@ -194,4 +195,24 @@ test('review count uses all matching pending products rather than the current pa
   requests.length=0;instance.query.status='PENDING';await instance.loadProducts();
   assert.equal(requests.length,1);assert.equal(instance.reviewPendingTotal,23);
   instance.query.status='APPROVED';await instance.loadProducts();assert.equal(instance.reviewPendingTotal,0);
+});
+
+
+test('market search submits the current name and clearing it removes the stale name', async () => {
+  const { instance } = app();
+  instance.page='market';
+  instance.query={name:'鸡蛋',sort:'price_asc',selection:'popular'};
+  instance.marketFilters={category_id:2};
+  const requests=[];
+  instance.loadProducts=async()=>requests.push(structuredClone(instance.query));
+  instance.keyword=' 西 ';
+  await instance.applyMarketFilters();
+  assert.equal(requests[0].name,'西');
+  assert.equal(requests[0].keyword,undefined);
+  assert.equal(requests[0].category_id,'2');
+  assert.equal(requests[0].sort,'price_asc');
+  assert.equal(requests[0].selection,'popular');
+  instance.keyword='  ';
+  await instance.applyMarketFilters();
+  assert.equal(requests[1].name,undefined);
 });

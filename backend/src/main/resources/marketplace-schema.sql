@@ -28,6 +28,12 @@ CREATE TABLE IF NOT EXISTS marketplace_messages (
  FOREIGN KEY (sender_id) REFERENCES users(id), FOREIGN KEY (recipient_id) REFERENCES users(id),
  FOREIGN KEY (product_id) REFERENCES products(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS marketplace_chat_reads (
+ user_id BIGINT NOT NULL, peer_id BIGINT NOT NULL, last_read_id BIGINT NOT NULL DEFAULT 0,
+ PRIMARY KEY(user_id,peer_id),
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+ FOREIGN KEY(peer_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS marketplace_demands (
  id BIGINT AUTO_INCREMENT PRIMARY KEY, buyer_id BIGINT NOT NULL, category_id BIGINT NOT NULL,
  name VARCHAR(100) NOT NULL, quantity DECIMAL(12,2) NOT NULL, unit VARCHAR(10) NOT NULL,

@@ -575,4 +575,23 @@ class WorkflowTest {
   mvc.perform(post("/api/products/"+near+"/status").session(fs).contentType("application/json").content("{\"status\":\"WITHDRAWN\"}")).andExpect(status().isOk());
   mvc.perform(get("/api/products").session(fs).param("scope","mine").param("name",group).param("publication","ended")).andExpect(jsonPath("$.items[0].id").value(near));
  }
+
+ @Test void chatUnreadIsSeparateFromInboxAndReadCursorCannotClearOtherPeersOrNewerMessages() throws Exception {
+  long farmerId=id(farmer,"id"), buyerId=id(buyer,"id");
+  mvc.perform(post("/api/chats/"+farmerId).session(bs).contentType("application/json").content("{\"body\":\"第一条\"}")).andExpect(status().isOk());
+  long first=db.queryForObject("SELECT MAX(id) FROM marketplace_messages WHERE sender_id=? AND recipient_id=?",Long.class,buyerId,farmerId);
+  mvc.perform(get("/api/chats/unread").session(fs)).andExpect(jsonPath("$.total").value(1));
+  mvc.perform(get("/api/inbox").session(fs)).andExpect(jsonPath("$.unread").value(0)).andExpect(jsonPath("$.items.length()").value(0));
+  mvc.perform(post("/api/chats/"+farmerId+"/read").session(os).contentType("application/json").content(json.writeValueAsString(params("through",first)))).andExpect(status().isBadRequest());
+  mvc.perform(post("/api/chats/"+farmerId).session(bs).contentType("application/json").content("{\"body\":\"第二条\"}")).andExpect(status().isOk());
+  mvc.perform(post("/api/chats/"+buyerId+"/read").session(fs).contentType("application/json").content(json.writeValueAsString(params("through",first)))).andExpect(status().isOk());
+  mvc.perform(get("/api/chats/unread").session(fs)).andExpect(jsonPath("$.total").value(1));
+  long latest=db.queryForObject("SELECT MAX(id) FROM marketplace_messages WHERE sender_id=? AND recipient_id=?",Long.class,buyerId,farmerId);
+  mvc.perform(post("/api/chats/"+buyerId+"/read").session(fs).contentType("application/json").content(json.writeValueAsString(params("through",latest)))).andExpect(status().isOk());
+  mvc.perform(post("/api/chats/"+buyerId+"/read").session(fs).contentType("application/json").content(json.writeValueAsString(params("through",first)))).andExpect(status().isOk());
+  mvc.perform(get("/api/chats/unread").session(fs)).andExpect(jsonPath("$.total").value(0));
+  db.update("INSERT INTO marketplace_inbox(recipient_id,kind,target_id,message) VALUES (?,'CHAT',?,'历史私聊通知')",farmerId,buyerId);
+  mvc.perform(get("/api/inbox").session(fs)).andExpect(jsonPath("$.unread").value(0)).andExpect(jsonPath("$.items.length()").value(0));
+  mvc.perform(get("/api/chats/unread")).andExpect(status().isUnauthorized());
+ }
 }

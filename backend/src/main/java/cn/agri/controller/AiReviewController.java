@@ -12,4 +12,6 @@ public class AiReviewController {
     public AiReviewController(AiReviewService ai,SessionUser session){this.ai=ai;this.session=session;}
     @GetMapping public Object status(@RequestParam String kind,HttpServletRequest request){return ai.dashboard(session.require(request),kind);}
     @PostMapping("/queue") public Object queue(@RequestParam String kind,HttpServletRequest request){return params("count",ai.queuePending(session.require(request),kind));}
+    @PostMapping("/{target}/retry") public void retry(@PathVariable long target,@RequestParam String kind,HttpServletRequest request){ai.retry(session.require(request),kind,target);}
+    @GetMapping("/{target}") public Object inspect(@PathVariable long target,@RequestParam String kind,HttpServletRequest request){return ai.inspect(session.require(request),kind,target);}
 }

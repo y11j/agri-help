@@ -1,9 +1,9 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 
-const props = defineProps({ result: String, subject: String, submit: Function });
+const props = defineProps({ result: String, subject: String, submit: Function, initialComment: { type: String, default: '' } });
 const emit = defineEmits(['cancel', 'complete']);
-const dialog = ref(null), comment = ref(''), busy = ref(false), error = ref('');
+const dialog = ref(null), comment = ref(props.initialComment), busy = ref(false), error = ref('');
 const rejecting = computed(() => props.result === 'REJECTED');
 onMounted(() => dialog.value.showModal());
 function cancel() { if (!busy.value) emit('cancel'); }
@@ -26,6 +26,7 @@ async function confirm() {
         <header><h2 id="review-decision-title">{{ rejecting ? '审核驳回' : '审核通过' }}</h2>
           <button type="button" aria-label="关闭审核意见" :disabled="busy" @click="cancel">×</button></header>
         <p class="review-subject">{{ subject }}</p>
+        <p v-if="initialComment" class="review-reference">已填入AI参考意见，请核实并编辑后提交。</p>
         <label>审核意见{{ rejecting ? '（必填）' : '（选填）' }}
           <textarea v-model="comment" autofocus :required="rejecting" :disabled="busy" maxlength="500" rows="4"
             :placeholder="rejecting ? '请填写驳回原因' : '可填写审核意见'" @input="error = ''"></textarea>
@@ -47,6 +48,7 @@ header { display:flex; align-items:center; justify-content:space-between; gap:16
 h2 { margin:0; font-size:23px; }
 header button { padding:0 8px; font-size:24px; border:0; background:transparent; }
 .review-subject { margin:14px 0 20px; overflow-wrap:anywhere; }
+.review-reference { color:#6b786a; font-size:13px; }
 label { display:flex; flex-direction:column; gap:8px; margin:0; font-size:14px; }
 textarea { width:100%; padding:10px; border:1px solid #cdd9c0; border-radius:3px; background:white; color:inherit; resize:vertical; }
 footer { display:flex; justify-content:flex-end; gap:10px; margin-top:20px; }

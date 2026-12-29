@@ -16,12 +16,14 @@ public class MarketplaceController {
     private final MarketplaceProfiles profiles;
     private final MarketplaceInbox inbox;
     private final SessionUser session;
+    private final ChatUnreadService chatUnread;
 
-    public MarketplaceController(MarketplaceService market, MarketplaceProfiles profiles, MarketplaceInbox inbox, SessionUser session) {
+    public MarketplaceController(MarketplaceService market, MarketplaceProfiles profiles, MarketplaceInbox inbox, SessionUser session,ChatUnreadService chatUnread) {
         this.market = market;
         this.profiles = profiles;
         this.inbox = inbox;
         this.session = session;
+        this.chatUnread=chatUnread;
     }
 
     @GetMapping("/market/average")
@@ -90,6 +92,14 @@ public class MarketplaceController {
     @GetMapping("/chats")
     public Object chats(HttpServletRequest request) {
         return market.conversations(session.require(request));
+    }
+
+    @GetMapping("/chats/unread")
+    public Object chatUnread(HttpServletRequest request) {return chatUnread.unread(session.require(request));}
+
+    @PostMapping("/chats/{peer}/read")
+    public void readChat(@PathVariable long peer,@RequestBody Map<String,Object> input,HttpServletRequest request) {
+        chatUnread.read(session.require(request),peer,Long.parseLong(text(input,"through",19)));
     }
 
     @GetMapping("/chats/{peer}")

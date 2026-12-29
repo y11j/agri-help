@@ -26,7 +26,7 @@ import { connectChat, disconnectChat } from './chat.js';
 export default {
  components:{AiReviewPanel,ReviewDialog,ProductIdentity,InfoTip,RegionSelect,ChineseDateInput,ExpiryBadge,OrderProgressDialog,PageHeading,SideNavigation,PaginationBar,ProductCard,MarketFeed,ProductForm,HomeDashboard,MarketplaceDesk,MarketplaceProfileFields},
  watch: {'user.id'(){ connectChat(this.user); this.loadFavorites().catch(e => this.toast(e.message,true)); }},
- data(){return {orderProgress:null,favoriteIds:[],homeRecommendationMode:'recommended',user:null,page:'home',homeProducts:[],homeLoading:false,context:null,unread:0,inboxPreview:[],keyword:'',demandKeyword:'',marketTab:'supplies',marketFilters:{},marketFilterError:'',marketLoadingMore:false,marketLoadError:'',productRequest:0,favorites:[],orderFilter:'',applicationFocus:null,modal:'',registering:false,auth:{username:'',password:'',name:'',phone:'',role:'FARMER'},categories:[],products:[],total:0,currentPage:1,query:{},loading:false,busy:false,uploading:false,message:'',messageError:false,form:{},detail:null,application:{},sale:{quantity:''},selectedReviewIds:[],reviewPendingTotal:null,reviewRequest:null,notices:[],noticeForm:{},users:[],applications:[],profile:{},userForm:{},userKeyword:'',stats:{},roles:{FARMER:'农户',BUYER:'采购方 / 助农用户',ADMIN:'管理员'},productStates:['PENDING','APPROVED','REJECTED','WITHDRAWN','SOLD'],statLabels:[['users','注册用户'],['products','滞销登记'],['pending','待审核信息'],['approved','审核通过'],['applications','对接申请'],['completed','已完成对接']]};},
+ data(){return {inboxRequest:0,orderProgress:null,favoriteIds:[],homeRecommendationMode:'recommended',user:null,page:'home',homeProducts:[],homeLoading:false,context:null,chatUnread:0,unread:0,inboxPreview:[],keyword:'',demandKeyword:'',marketTab:'supplies',marketFilters:{},marketFilterError:'',marketLoadingMore:false,marketLoadError:'',productRequest:0,favorites:[],orderFilter:'',applicationFocus:null,modal:'',registering:false,auth:{username:'',password:'',name:'',phone:'',role:'FARMER'},categories:[],products:[],total:0,currentPage:1,query:{},loading:false,busy:false,uploading:false,message:'',messageError:false,form:{},detail:null,application:{},sale:{quantity:''},selectedReviewIds:[],reviewPendingTotal:null,reviewRequest:null,notices:[],noticeForm:{},users:[],applications:[],profile:{},userForm:{},userKeyword:'',stats:{},roles:{FARMER:'农户',BUYER:'采购方 / 助农用户',ADMIN:'管理员'},productStates:['PENDING','APPROVED','REJECTED','WITHDRAWN','SOLD'],statLabels:[['users','注册用户'],['products','滞销登记'],['pending','待审核信息'],['approved','审核通过'],['applications','对接申请'],['completed','已完成对接']]};},
  computed:{
    marketFiltersDirty(){
      try { const {name,keyword,selection,available,sort,...applied} = this.query; return JSON.stringify(buildMarketQuery(this.marketFilters)) !== JSON.stringify(buildMarketQuery(applied)); }
@@ -47,14 +47,15 @@ export default {
     this.refreshInbox();
     window.addEventListener('chat-message', this.refreshInbox);
     window.addEventListener('chat-ready', this.refreshInbox);
+    window.addEventListener('chat-read', this.refreshInbox);
     this.inboxTimer = setInterval(() => { if (!document.hidden) this.refreshInbox(); }, 10000);
   }catch(e){this.toast(e.message,true);}},
- beforeUnmount(){this.navigation?.dispose();clearInterval(this.inboxTimer);disconnectChat();window.removeEventListener('chat-message',this.refreshInbox);window.removeEventListener('chat-ready',this.refreshInbox);},
+ beforeUnmount(){this.navigation?.dispose();clearInterval(this.inboxTimer);disconnectChat();window.removeEventListener('chat-message',this.refreshInbox);window.removeEventListener('chat-ready',this.refreshInbox);window.removeEventListener('chat-read',this.refreshInbox);},
  methods:{api,
     async applyMarketFilters() {
       this.marketFilterError = '';
       let query;
-      try { query = buildMarketQuery({...this.marketFilters,selection:this.query.selection,available:this.query.available,sort:this.query.sort}, this.query.name); }
+      try { query = buildMarketQuery({...this.marketFilters,selection:this.query.selection,available:this.query.available,sort:this.query.sort}, this.keyword); }
       catch (error) { this.marketFilterError = error.message; return; }
       await this.action(async () => {
         this.query = query;
@@ -283,12 +284,13 @@ export default {
     },
 
     async refreshInbox() {
-      if (!this.user) { this.unread = 0; this.inboxPreview = []; return; }
+      if (!this.user) { this.chatUnread=0; this.unread = 0; this.inboxPreview = []; return; }
       const account = this.user.id;
+      const request=++this.inboxRequest;
       try {
-        const result = await this.api('/inbox');
-        if (this.user?.id === account) {
-          this.unread = result.unread;
+        const [result,chat]=await Promise.all([this.api('/inbox'),this.user.role==='ADMIN'?Promise.resolve({total:0}):this.api('/chats/unread')]);
+        if (this.user?.id === account && request===this.inboxRequest) {
+          this.chatUnread=chat.total; this.unread = result.unread;
           this.inboxPreview = result.items.slice(0, 3);
         }
       } catch { /* The inbox can be opened to see errors. */ }
@@ -371,7 +373,7 @@ export default {
 </script>
 <template>
 <div class="app-layout workspace" :class="{ 'is-home': page === 'home' }" v-cloak>
-<SideNavigation :user="user" :page="page" :unread="unread" :roles="roles"
+<SideNavigation :user="user" :page="page" :unread="unread" :chat-unread="chatUnread" :roles="roles"
   @navigate="navigate" @farmer="openFarmer" @login="openAuth" @logout="logout"/>
 <main>
 <div class="content" :class="{ 'home-content': page === 'home' }">
@@ -379,15 +381,14 @@ export default {
   :unread="unread" :inbox-preview="inboxPreview" :categories="categories" :status-name="statusName" :money="money" :crop="crop" :date-time="dateTime"
   @navigate="navigate" @detail="showDetail" @farmer="openFarmer" @notification="openInboxItem" @login="openAuth" @category="browseHomeCategory"/>
 <div v-if="page === 'market'" class="market-page">
-  <section id="market-products" class="workspace-panel workspace-catalog" aria-labelledby="catalog-title">
-    <div class="workspace-panel-title workspace-catalog-title">
-      <h1 id="catalog-title">供需大厅</h1>
-      <button v-if="marketTab === 'supplies' && (!user || user.role === 'FARMER')" type="button" class="outline" @click="publish">＋ 发布供给</button>
-    </div>
+  <section id="market-products" class="workspace-panel workspace-catalog" aria-label="供需大厅">
+    <div class="market-heading-row">
     <nav class="catalog-tabs market-type-tabs" aria-label="供需类型">
       <button type="button" :class="{ selected: marketTab === 'supplies' }" :aria-pressed="marketTab === 'supplies'" @click="switchMarketTab('supplies')">农产品供给</button>
       <button type="button" :class="{ selected: marketTab === 'demands' }" :aria-pressed="marketTab === 'demands'" @click="switchMarketTab('demands')">采购需求</button>
     </nav>
+    <button v-if="marketTab === 'supplies' && (!user || user.role === 'FARMER')" type="button" class="outline" @click="publish">＋ 发布供给</button>
+    </div>
     <template v-if="marketTab === 'supplies'">
       <form class="market-filter-panel market-compact-search" role="search" aria-label="供应筛选" @submit.prevent="applyMarketFilters">
         <div class="market-compact-fields">
@@ -437,7 +438,7 @@ export default {
 
 </div>
 <section v-if="page === 'favorites'" class="subpage">
-  <PageHeading title="收藏关注"><button class="outline" @click="navigate('market')">浏览农产品</button></PageHeading>
+  <PageHeading title="收藏关注" hide-title><button class="outline" @click="navigate('market')">浏览农产品</button></PageHeading>
   <div v-if="!favorites.length" class="empty">可在农产品详情中收藏商品。</div>
   <div class="workspace-products">
     <ProductCard v-for="product in favorites" :key="product.id" :p="product" page="market" :list-view="true"
@@ -445,14 +446,15 @@ export default {
   </div>
 </section>
 <div v-if="['mine','review'].includes(page)" class="subpage">
-  <PageHeading :title="page === 'mine' ? '我的发布' : '商品审核'">
-    <button v-if="page === 'mine'" class="primary" @click="publish">＋ 新增登记</button>
-  </PageHeading>
+  <PageHeading v-if="page==='review'" title="商品审核"/>
   <AiReviewPanel v-if="page==='review'" ref="aiReviewPanel" kind="PRODUCT" @changed="!selectedReviewIds.length && action(() => loadProducts())"/>
-  <nav v-if="page==='mine'" class="subpage-tabs publication-tabs" aria-label="发布状态">
+  <div v-if="page==='mine'" class="publication-toolbar">
+  <nav class="subpage-tabs publication-tabs" aria-label="发布状态">
     <button v-for="[value,label] in [['','全部登记'],['pending','待审核'],['published','已公开'],['rejected','已驳回'],['expiring','即将截止'],['expired','已过期'],['ended','已结束']]" :key="value"
       :class="{selected:(query.publication || '')===value}" :disabled="busy || loading" @click="choosePublication(value)">{{ label }}</button>
   </nav>
+  <button type="button" class="primary" :disabled="busy" @click="publish">＋ 新增登记</button>
+  </div>
   <section class="subpage-panel" aria-label="农产品供应">
     <form class="supply-search" @submit.prevent="search">
       <div class="supply-search-main">
@@ -507,7 +509,6 @@ export default {
 
 </div>
 <section v-if="page === 'applications'" class="subpage">
-  <PageHeading title="交易订单"/>
   <nav class="subpage-tabs order-tabs" aria-label="订单状态">
     <button :class="{ selected: !orderFilter }" @click="orderFilter = ''">全部 <small>{{ applications.length }}</small></button>
     <button v-for="stage in orderStages" :key="stage" :class="{ selected: orderFilter === stage }"

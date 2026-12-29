@@ -22,7 +22,7 @@
 .workspace .workspace-nav-label { margin: 14px 4px 9px; padding: 17px 12px 0; font-size: 10px; letter-spacing: 2px; color: #b4c7aa; }
 .workspace .nav-unread { border-radius: 3px; font-size: 10px; padding: 0 5px; }
 .workspace .workspace-topbar,.workspace.is-home .workspace-topbar { height: 64px; padding-inline: clamp(16px,2.4vw,36px); background: #f8faf4; border-bottom: 1px solid var(--line); }
-.workspace .workspace-breadcrumb { display: flex; align-items: center; gap: 12px; color: #87967b; font-size: 11px; min-width: 0; white-space: nowrap; }
+.workspace .workspace-breadcrumb { display: flex; align-items: center; gap: 12px; color: #87967b; font-size: 16px; min-width: 0; white-space: nowrap; }
 .workspace .workspace-breadcrumb strong { font-weight: 500; color: #465d3d; }
 .workspace .workspace-account { font-size: 12px; gap: 17px; }
 .workspace .account-initial { background: #e8eee0; border: 1px solid #dbe4cf; border-radius: 4px; width: 31px; height: 31px; color: #5c7650; }
@@ -97,7 +97,6 @@
 .workspace .harvest-home .harvest-hero { border-radius: 6px; }
 .workspace .harvest-home .harvest-hero-visual,.workspace .harvest-home .harvest-photo-caption { border-radius: 3px; }
 .workspace .harvest-home .home-category-nav button,.workspace .harvest-home .home-map-wrap,.workspace .harvest-home .home-inbox { border-radius: 4px; }
-.workspace .harvest-home .home-inbox-footer { border-radius: 0 0 4px 4px; }
 .workspace .harvest-home .home-product-grid .product-card,.workspace .harvest-home .home-product-grid .product-image,.workspace .harvest-home .home-catalog-empty { border-radius: 4px; }
 .workspace .harvest-home .home-envelope,.workspace .harvest-home .home-message-icon,.workspace .harvest-home .home-unread { border-radius: 3px; }
 .workspace .harvest-home .home-link { border-radius: 3px; }
@@ -158,12 +157,12 @@
 .workspace .chat-message-meta { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; font-size: 10px; color: #7d8d71; margin-bottom: 7px; }
 .workspace .chat-message-meta strong { font-weight: 400; color: #849772; }
 .workspace .chat-message-meta time { font-variant-numeric: tabular-nums; }
-.workspace .chat-bubble { background: #fffefa; border: 1px solid #e4eadb; padding: 11px 14px; border-radius: 0 4px 4px 4px; color: #45603d; font-size: 13px; line-height: 1.85; overflow-wrap: anywhere; }
+.workspace .chat-bubble { width:fit-content; max-width:100%; background: #fffefa; border: 1px solid #e4eadb; padding: 11px 14px; border-radius: 0 4px 4px 4px; color: #45603d; font-size: 13px; line-height: 1.85; overflow-wrap: anywhere; }
 .workspace .chat-bubble p { margin: 0; }
 .workspace .chat-thread .chat-messages article.mine-message { flex-direction: row-reverse; }
 .workspace .mine-message .chat-message-meta { justify-content: flex-end; }
 .workspace .mine-message .chat-message-avatar { background: #d8e6c8; color: #5c7644; }
-.workspace .mine-message .chat-bubble { background: #e2edcf; border-color: #d6e3c3; color: #3e5d30; border-radius: 4px 0 4px 4px; }
+.workspace .mine-message .chat-bubble { margin-left:auto; background: #e2edcf; border-color: #d6e3c3; color: #3e5d30; border-radius: 4px 0 4px 4px; }
 .workspace .chat-product-link { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 11px 12px; margin-top: 7px; background: #f8fbf1; border: 1px solid #d5e1c5; color: #718958; border-radius: 2px; }
 .workspace .chat-product-link > span { display: block; min-width: 0; flex: 1; }
 .workspace .chat-product-link small { display: block; font-size: 10px; font-weight: 400; }
@@ -220,7 +219,7 @@
   .workspace .workspace-sidebar nav button.active { background: transparent; border-left: 0; border-bottom-color: var(--yellow); border-radius: 0; }
   .workspace .workspace-sidebar nav button > .home-icon { width: 16px; height: 16px; }
   .workspace .workspace-topbar,.workspace.is-home .workspace-topbar { height: 51px; padding-inline: 14px; }
-  .workspace .workspace-breadcrumb { font-size: 10px; gap: 7px; }
+  .workspace .workspace-breadcrumb { font-size: 13px; gap: 7px; }
   .workspace .workspace-account { gap: 8px; font-size: 11px; }
   .workspace .content { padding-top: 20px; }
   .workspace .supply-row { grid-template-columns: minmax(75px,28%) minmax(0,1fr); gap: 10px; padding: 8px; }

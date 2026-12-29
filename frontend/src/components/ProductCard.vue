@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from "vue";
 import ExpiryBadge from './ExpiryBadge.vue';
+import UserAvatar from './UserAvatar.vue';
 const failedImage = ref(null);
 const props = defineProps({ p: Object, page: String, statusName: Function, money: Function, crop: Function, listView: Boolean, masonry: Boolean, canChat: Boolean, dateTime: Function, manageable:Boolean, busy:Boolean });
 defineEmits(['detail', 'farmer', 'chat','edit','withdraw']);
@@ -47,9 +48,9 @@ const samplePhoto = computed(() => {
     <div v-else-if="masonry" class="masonry-card-body">
       <h3><button class="title-button" @click="$emit('detail', p)">{{ p.name }}</button></h3>
       <p class="masonry-origin" :title="p.origin">{{ p.origin }}</p>
-      <button v-if="p.owner_name || p.owner_username" type="button" class="text-btn identity-publisher" @click="$emit('farmer',p.owner_id)">{{ p.owner_name || p.owner_username }}</button>
       <ExpiryBadge :end="p.supply_date" :start="p.supply_start" :status="p.status"/>
       <div class="masonry-card-footer"><strong>¥{{ money(p.price) }}<small>/{{ p.unit }}</small></strong><span>余 {{ p.quantity }}{{ p.unit }}</span></div>
+      <button v-if="p.owner_name || p.owner_username" type="button" class="text-btn identity-publisher" @click="$emit('farmer',p.owner_id)"><UserAvatar :src="p.owner_avatar" :farmer-id="p.owner_id"/><span class="publisher-name">{{ p.owner_name || p.owner_username }}</span></button>
     </div>
     <div v-else class="card-body">
       <div class="origin"><span>⌖ {{ p.origin }}</span><span v-if="p.recommendation_reason" class="recommendation-label">{{ p.recommendation_reason }}</span></div>
@@ -65,6 +66,8 @@ const samplePhoto = computed(() => {
   </article>
 </template>
 <style scoped>
+.identity-publisher :deep(.user-avatar) { width:24px; height:24px; }
+.publisher-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .product-supply-period { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:11px; color:var(--muted); margin:7px 0; }
 .product-review-feedback { margin:8px 0; padding:8px 10px; background:#fff2e7; color:#875b36; font-size:12px; line-height:1.7; border-radius:4px; overflow-wrap:anywhere; }
 .product-management-hint { font-size:11px; color:#8a7250; line-height:1.7; margin:5px 0; }

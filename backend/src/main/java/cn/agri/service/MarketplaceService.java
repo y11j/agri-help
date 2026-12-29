@@ -154,6 +154,7 @@ public class MarketplaceService {
         allowed(id(old,"buyer_id")==id(actor,"id"));
         check(!"CLOSED".equals(old.get("status")),"该采购需求已关闭");
         db.update("UPDATE marketplace_demands SET status='CLOSED',closed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?",demandId);
+        ai.invalidate("DEMAND",demandId);
     }
 
     public List<Map<String, Object>> shareableProducts(Map<String, Object> actor, long peer, String name) {
@@ -200,6 +201,7 @@ public class MarketplaceService {
                 UPDATE marketplace_demands SET status=?,review_comment=? WHERE id=? AND status='PENDING'
                 """, result, comment, demandId);
         check(updated == 1, "需求不存在或已审核");
+        ai.invalidate("DEMAND",demandId);
         Map<String, Object> demand = db.queryForMap("SELECT buyer_id,name FROM marketplace_demands WHERE id=?", demandId);
         inbox.send(id(demand, "buyer_id"), "DEMAND", demandId,
                 (result.equals("APPROVED") ? "采购需求审核通过：" : "采购需求审核驳回：") + demand.get("name"));
@@ -247,7 +249,6 @@ public class MarketplaceService {
             statement.setObject(1,uid);statement.setObject(2,peer);statement.setObject(3,body);statement.setObject(4,productId);
             return statement;
         },key);
-        inbox.send(peer, "CHAT", uid, actor.get("name") + " 发来一条私聊消息");
         Map<String,Object> saved=db.queryForMap("SELECT m.*,p.name product_name,p.image product_image,p.origin product_origin,p.price,p.unit,p.owner_id,f.name owner_name FROM marketplace_messages m LEFT JOIN products p ON p.id=m.product_id LEFT JOIN users f ON f.id=p.owner_id WHERE m.id=?",Objects.requireNonNull(key.getKey()).longValue());
         events.publishEvent(new cn.agri.web.ChatMessageEvent(saved));
         return saved;

@@ -8,13 +8,15 @@
 .workspace .chat-product-picker > input { width:100%; margin:0 0 12px; }
 .workspace .chat-product-picker > p { font-size:13px; padding:12px 0; margin:0; color:#687565; }
 .workspace .chat-product-results { display:grid; gap:8px; min-height:0; max-height:260px; overflow:auto; }
-.workspace .chat-product-results > button { display:flex; align-items:center; gap:16px; width:100%; padding:12px; text-align:left; border-radius:3px; background:#f8faf5; }
+.workspace .chat-product-results > .chat-product-option { display:flex; align-items:center; gap:10px; min-width:0; width:100%; padding:8px 10px; text-align:left; border:1px solid var(--line); border-radius:3px; background:#f8faf5; }
 .workspace .chat-product-results .product-identity { flex:1; }
 .product-pick-action { flex-shrink:0; color:#315b38; font-size:13px; }
+.product-pick-actions { display:flex; align-items:center; flex-shrink:0; gap:8px; }
+.product-pick-actions button { padding:4px 5px; border:0; background:transparent; }
 .workspace .chat-selected-product { display:flex; align-items:center; gap:12px; padding:12px; border:1px solid #cdddbf; background:#eef4e6; border-radius:3px; margin:8px 0 12px; }
 .chat-selected-product .product-identity { flex:1; }
-.workspace .chat-selected-product > button { align-self:flex-start; padding:2px 8px; font-size:20px; }
-.workspace .market-page .identity-publisher { display:block; max-width:100%; padding:0; margin:4px 0 8px; font-size:12px; text-align:left; color:#526e49; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.workspace .chat-selected-product > button { align-self:center; padding:2px 8px; font-size:20px; }
+.workspace .market-page .identity-publisher { display:flex; align-items:center; gap:6px; max-width:100%; padding:0; margin:8px 0 0; font-size:12px; text-align:left; color:#526e49; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .workspace .order-identity-link { text-align:left; border:0; padding:0; background:transparent; }
 .workspace .order-identity-link:hover .identity-copy > strong { text-decoration:underline; }
 .workspace .order-number { display:block; margin-top:12px; }
@@ -58,4 +60,14 @@
   .workspace .harvest-home .harvest-hero-visual { min-height:150px; }
   .workspace .harvest-home .home-category-nav { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .workspace .harvest-home .home-section-heading h2 { font-size:21px; }
+}
+
+.workspace:not(.is-home) .content { padding-top:12px; }
+.workspace .publication-toolbar { display:flex; align-items:center; gap:16px; margin-bottom:16px; border-bottom:1px solid var(--line); }
+.workspace .publication-toolbar .publication-tabs { flex:1; min-width:0; margin:0; border:0; }
+.workspace .publication-toolbar > button { flex-shrink:0; margin-bottom:6px; padding:8px 14px; }
+@media(max-width:760px) {
+  .workspace .publication-toolbar { gap:10px; }
+  .workspace .publication-toolbar .publication-tabs { flex-wrap:nowrap; overflow-x:auto; }
+  .workspace .publication-toolbar > button { padding:7px 10px; font-size:12px; }
 }
