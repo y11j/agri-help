@@ -2,3 +2,8 @@
 # The actual local configuration is ignored by Git. Never commit your password.
 spring.datasource.username=root
 spring.datasource.password=
+
+# Set these in the ignored application-local.properties, then restart the backend.
+ai.review.enabled=true
+ai.review.api-key=
+ai.review.model=deepseek-flash

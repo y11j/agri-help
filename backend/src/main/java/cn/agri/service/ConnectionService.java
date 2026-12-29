@@ -33,6 +33,8 @@ public class ConnectionService {
         BigDecimal qty = number(input, "quantity", false);
         check(qty.compareTo(products.availableQuantity(locked)) <= 0, "购买数量超过当前可售库存，请刷新后重试");
         Map<String, Object> m = params("product_id", pid, "buyer_id", id(actor, "id"), "quantity", qty, "note", text(input, "note", 1000), "phone", phone(input));
+        m.putAll(params("snapshot_name",p.get("name"),"snapshot_image",p.get("image"),"snapshot_origin",p.get("origin"),
+            "snapshot_unit",p.get("unit"),"snapshot_price",p.get("price"),"snapshot_farmer",p.get("owner_name"),"snapshot_buyer",actor.get("name")));
         connections.insert(m);
         connections.insertEvent(params("application_id", id(m,"id"), "from_status", null, "to_status", "PENDING", "actor_id", id(actor,"id")));
         inbox.send(id(p, "owner_id"), "APPLICATION", id(m, "id"), "待确认对接申请：" + p.get("name"));

@@ -21,9 +21,10 @@ public class ProductService {
     private final MarketplaceProfiles profiles;
     private final MarketplaceInbox inbox;
     private final RecommendationService recommendations;
+    private final AiReviewService ai;
 
     public ProductService(ProductMapper p, CategoryMapper c, ReviewMapper r, ConnectionMapper a,
-                          MarketplaceProfiles profiles, MarketplaceInbox inbox, RecommendationService recommendations) {
+                          MarketplaceProfiles profiles, MarketplaceInbox inbox, RecommendationService recommendations, AiReviewService ai) {
         products = p;
         categories = c;
         reviews = r;
@@ -31,6 +32,7 @@ public class ProductService {
         this.profiles = profiles;
         this.inbox = inbox;
         this.recommendations = recommendations;
+        this.ai = ai;
     }
 
     public List<Map<String, Object>> categories() {
@@ -46,7 +48,9 @@ public class ProductService {
         boolean privileged = actor != null && (actor.get("role").equals("ADMIN") || id(actor, "id") == id(p, "owner_id"));
         if (!privileged) checkPublic(p);
         p.put("available_quantity", availableQuantity(p));
-        p.put("reviews", privileged ? reviews.listByProduct(params("product_id", pid)) : List.of());
+        List<Map<String,Object>> history=new ArrayList<>();
+        if(privileged){history.addAll(reviews.listByProduct(params("product_id",pid)));history.addAll(ai.history(pid));history.sort(Comparator.comparing((Map<String,Object> row)->Objects.toString(row.get("created_at"),"").replace('T',' ')).reversed());}
+        p.put("reviews",history);
         if(privileged) p.put("active_applications",connections.countActive(params("product_id",pid)));
         return p;
     }
@@ -73,11 +77,20 @@ public class ProductService {
         else {
             q.put("publicOnly", true);
             String mode = query.getOrDefault("sort", "recommended");
-            ranking = recommendations.rank(actor, mode);
+            String selection = query.getOrDefault("selection", "");
+            check(List.of("", "popular", "seasonal", "presale").contains(selection), "商品标签无效");
+            ranking = recommendations.rank(actor, selection.equals("popular") && mode.equals("recommended") ? "popular" : mode);
             Map<Long,Double> scores = new LinkedHashMap<>();
             ranking.forEach((pid,rank) -> scores.put(pid,rank.score()));
             q.put("recommendationScores", scores);
             if (List.of("seasonal", "presale").contains(mode)) q.put("recommendationIds", new ArrayList<>(scores.keySet()));
+            if (!selection.isEmpty()) {
+                var selected = recommendations.rank(actor, selection);
+                var ids = selected.entrySet().stream()
+                    .filter(entry -> !selection.equals("popular") || entry.getValue().popularity() > 0)
+                    .map(Map.Entry::getKey).toList();
+                q.put("recommendationIds", ids);
+            }
         }
         String publication=query.getOrDefault("publication", "");
         check(List.of("","pending","published","rejected","ended","expiring","expired").contains(publication),"发布管理筛选无效");
@@ -127,6 +140,7 @@ public class ProductService {
             m.put("id", pid);
             products.update(m);
         }
+        ai.enqueue("PRODUCT",id(m,"id"));
         log.info("Product submitted id={} actor={}", m.get("id"), actor.get("id"));
         inbox.sendToAdmins("PRODUCT", id(m, "id"), "待审核农产品：" + m.get("name"));
         return id(m, "id");
@@ -167,7 +181,7 @@ public class ProductService {
         check(new HashSet<>(ids).size() == ids.size(), "不能重复选择同一商品");
         String result = text(input, "result", 20);
         check(List.of("APPROVED", "REJECTED").contains(result), "审核结果无效");
-        text(input, "comment", 500);
+        reviewComment(input, result);
         List<Long> ordered = ids.stream().sorted().toList();
         // Lock in a fixed order and validate every row before changing any of them.
         for (long pid : ordered)
@@ -183,7 +197,7 @@ public class ProductService {
         check(p.get("status").equals("PENDING"), "仅待审核记录可以审核");
         String result = text(input, "result", 20);
         check(List.of("APPROVED", "REJECTED").contains(result), "审核结果无效");
-        String comment = text(input, "comment", 500);
+        String comment = reviewComment(input, result);
         products.updateStatus(params("id", pid, "status", result));
         reviews.insert(params("product_id", pid, "admin_id", id(actor, "id"), "result", result, "comment", comment));
         boolean approved = result.equals("APPROVED");

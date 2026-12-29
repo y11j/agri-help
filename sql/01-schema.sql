@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS applications (
  quantity DECIMAL(12,2) NOT NULL, note VARCHAR(1000) NOT NULL, phone VARCHAR(30) NOT NULL,
  status VARCHAR(20) NOT NULL DEFAULT 'PENDING', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
  INDEX idx_applications_product_buyer(product_id,buyer_id,status), INDEX idx_applications_status(status),
+ snapshot_name VARCHAR(100) NULL, snapshot_image VARCHAR(200) NULL, snapshot_origin VARCHAR(120) NULL,
+ snapshot_unit VARCHAR(10) NULL, snapshot_price DECIMAL(12,2) NULL, snapshot_farmer VARCHAR(60) NULL,
+ snapshot_buyer VARCHAR(60) NULL, snapshot_version INT NOT NULL DEFAULT 0,
  FOREIGN KEY(product_id) REFERENCES products(id), FOREIGN KEY(buyer_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS notices (

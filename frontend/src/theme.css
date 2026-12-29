@@ -55,7 +55,8 @@
 .workspace .catalog-price summary,.workspace .catalog-price > div { border-radius: 3px; background: #fffefa; }
 .workspace .supply-search-main { border-radius: 3px; }
 .workspace .supply-search { margin-bottom: 16px; }
-.workspace .supply-search input,.workspace .supply-search select { background: #fffefa; }
+.workspace .supply-search input,.workspace .supply-search select,.workspace .supply-search .chinese-date { background: #fffefa; }
+.workspace .supply-search .chinese-date { border-color: var(--line); border-radius: 3px; }
 .workspace .supply-search-main input { border-radius: 0; }
 .workspace .product-card,.workspace .supply-row { border-radius: 4px; box-shadow: none; border-color: var(--line); }
 .workspace .supply-row { grid-template-columns: minmax(110px,23%) minmax(0,1fr) minmax(120px,17%); gap: 20px; padding: 12px; background: #fffefa; }

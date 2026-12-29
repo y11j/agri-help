@@ -1,6 +1,12 @@
 <script setup>
+import UserAvatar from './UserAvatar.vue';
+import RegionSelect from './RegionSelect.vue';
+import InfoTip from './InfoTip.vue';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import PageHeading from './PageHeading.vue';
+import ReviewDialog from './ReviewDialog.vue';
+import AiReviewPanel from './AiReviewPanel.vue';
+import ProductIdentity from './ProductIdentity.vue';
 import HomeIcon from './HomeIcon.vue';
 import ExpiryBadge from './ExpiryBadge.vue';
 import { api } from '../api.js';
@@ -10,7 +16,7 @@ import { cityName } from '../regions.js';
 const props = defineProps({
   page: String, embedded: Boolean, keyword: String, user: Object, context: Object, categories: Array, today: String, dateTime: Function
 });
-const emit = defineEmits(['chat', 'product', 'application', 'unread']);
+const emit = defineEmits(['chat', 'product', 'application', 'unread', 'farmer']);
 const scope = ref(props.page === 'demandReview' ? 'review' : props.context?.own ? 'mine' : 'public');
 const entries = ref([]);
 const inboxTotal = ref(0);
@@ -56,9 +62,24 @@ function demandLabel(demand) {
   if(demand.status==='APPROVED')return demand.deadline<props.today?'已截止':'采购中';
   return demandStatus[demand.status] || demand.status;
 }
-const reviewComments = ref({});
+const reviewRequest = ref(null);
 const farmer = ref(null);
 const postBody = ref('');
+const postImages = ref([]);
+const postUploading = ref(false);
+async function uploadPostImages(event) {
+  const input=event.target, files=Array.from(input.files || []);
+  if(!files.length)return;
+  if(files.length+postImages.value.length>9){error.value='每条动态最多9张图片';input.value='';return;}
+  if(files.some(file=>!['image/png','image/jpeg'].includes(file.type)||file.size>3*1024*1024)){
+    error.value='请选择不超过3MB的 PNG 或 JPEG 图片';input.value='';return;
+  }
+  postUploading.value=true;error.value='';
+  try{
+    for(const file of files){const form=new FormData();form.append('file',file);const result=await api('/uploads','POST',form);postImages.value.push(result.url);}
+  }catch(e){error.value=e.message;}
+  finally{postUploading.value=false;input.value='';}
+}
 const peers = ref([]);
 const peerSearch = ref('');
 const visiblePeers = computed(() => {
@@ -74,10 +95,19 @@ function composerKeydown(event) {
 const peer = ref(props.context?.peer || null);
 const messages = ref([]);
 const older = ref(false);
-const chatBody = ref('');
-const attachment = ref(props.context?.product?.id || '');
+const chatBody = ref(props.context?.draft || '');
+const attachment = ref(props.context?.attachment ?? props.context?.product?.id ?? '');
 const shareables = ref(props.context?.product ? [props.context.product] : []);
 const productSearch = ref('');
+const productPickerOpen=ref(false), productSearchLoading=ref(false), productSearchError=ref('');
+const selectedProduct=ref(props.context?.product || null);
+let productSearchTimer, productSearchRequest=0;
+function chooseProduct(product){ selectedProduct.value=product; attachment.value=product.id; productPickerOpen.value=false; }
+function removeProduct(){ selectedProduct.value=null; attachment.value=''; }
+watch(productSearch,()=>{clearTimeout(productSearchTimer);productSearchTimer=setTimeout(()=>loadShareables(),250);});
+defineExpose({
+  navigationContext: () => ({ ...props.context, peer: peer.value, draft: chatBody.value, attachment: attachment.value, product:selectedProduct.value })
+});
 let refreshTimer;
 function receiveMessage(event) {
   if (props.page !== 'chats') return;
@@ -121,6 +151,10 @@ async function listDemands(more = false) {
   hasMore.value = result.length === 30;
 }
 
+watch(() => props.keyword, () => {
+  if (props.page === 'demands') action(() => listDemands());
+});
+
 async function setScope(next) {
   await action(async () => {
     scope.value = next;
@@ -140,13 +174,16 @@ async function submitDemand() {
   });
 }
 
-async function review(demand, result) {
-  await action(async () => {
-    const comment = (reviewComments.value[demand.id] || '').trim();
-    if (!comment) throw Error('请填写审核意见');
-    await api('/demands/' + demand.id + '/review', 'POST', { result, comment });
-    await listDemands();
-  });
+function review(demand, result) {
+  if (!busy.value) reviewRequest.value = { demand, result };
+}
+async function submitReview(comment) {
+  const { demand, result } = reviewRequest.value;
+  await api('/demands/' + demand.id + '/review', 'POST', { result, comment });
+}
+async function reviewCompleted() {
+  reviewRequest.value = null;
+  await action(() => listDemands());
 }
 
 async function listInbox(more = false) {
@@ -191,12 +228,17 @@ async function loadMessages(before = null) {
 }
 
 async function loadShareables() {
-  const result = await api('/chats/' + peer.value.id + '/products?name=' + encodeURIComponent(productSearch.value));
-  if (attachment.value && !result.some(product => product.id === attachment.value)) {
-    const current = shareables.value.find(product => product.id === attachment.value);
-    if (current) result.unshift(current);
-  }
-  shareables.value = result;
+  clearTimeout(productSearchTimer);
+  if(!peer.value)return;
+  const request=++productSearchRequest, peerId=peer.value.id;
+  productSearchLoading.value=true; productSearchError.value='';
+  try{
+    const result=await api('/chats/'+peerId+'/products?name='+encodeURIComponent(productSearch.value.trim()));
+    if(request!==productSearchRequest || peerId!==peer.value?.id)return;
+    shareables.value=result;
+    if(attachment.value && !selectedProduct.value)selectedProduct.value=result.find(p=>p.id===attachment.value)||null;
+  }catch(e){if(request===productSearchRequest){productSearchError.value=e.message;shareables.value=[];}}
+  finally{if(request===productSearchRequest)productSearchLoading.value=false;}
 }
 
 async function pickPeer(selected) {
@@ -205,6 +247,9 @@ async function pickPeer(selected) {
     if (thread.value) thread.value.scrollTop = thread.value.scrollHeight;
     messages.value = [];
     attachment.value = '';
+    selectedProduct.value=null;
+    productPickerOpen.value=false;
+    shareables.value=[];
     productSearch.value = '';
     chatBody.value = '';
     await Promise.all([loadMessages(), loadShareables()]);
@@ -219,6 +264,7 @@ async function send() {
     });
     chatBody.value = '';
     attachment.value = '';
+    selectedProduct.value=null;
     await loadMessages();
     peers.value = await api('/chats');
     await nextTick();
@@ -227,9 +273,11 @@ async function send() {
 }
 
 async function post() {
+  if(postUploading.value)return;
   await action(async () => {
-    await api('/farmers/posts', 'POST', { body: postBody.value });
+    await api('/farmers/posts', 'POST', { body: postBody.value, images:postImages.value });
     postBody.value = '';
+    postImages.value = [];
     farmer.value = await api('/farmers/' + props.context.farmerId);
   });
 }
@@ -254,6 +302,8 @@ onMounted(async () => {
   }
 });
 onUnmounted(() => {
+  clearTimeout(productSearchTimer);
+  productSearchRequest++;
   clearTimeout(refreshTimer);
   window.removeEventListener('chat-message', receiveMessage);
   window.removeEventListener('chat-ready', reconnected);
@@ -286,13 +336,14 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
         <button type="button" class="text-btn" :disabled="busy" @click="action(() => listDemands())">刷新列表</button>
         <button class="outline" :disabled="busy" @click="newDemand">{{ demandOpen && !demandForm.id ? '收起表单' : '＋ 发布采购需求' }}</button>
       </div>
+      <AiReviewPanel v-if="page==='demandReview'" kind="DEMAND" @changed="action(() => listDemands())"/>
       <div v-if="page === 'demands' && user?.role === 'BUYER'" class="subpage-tabs">
         <button :class="{ selected: scope === 'public' }" @click="setScope('public')">公开需求</button>
         <button :class="{ selected: scope === 'mine' }" @click="setScope('mine')">我的需求</button>
       </div>
       <form v-if="demandOpen" ref="demandEditor" class="subpage-panel demand-editor" @submit.prevent="submitDemand">
         <h2>{{ demandForm.id ? '修改采购需求' : '发布采购需求' }}</h2>
-        <p class="muted demand-editor-hint">{{ demandForm.id ? '修改后重新审核，审核通过前不公开。' : '填写所需农产和收货地区，审核通过后农户可以联系你。' }}</p>
+        <InfoTip label="需求审核规则" :text="demandForm.id ? '修改后重新审核，审核通过前不公开。' : '填写所需农产和收货地区，审核通过后农户可以联系你。'"/>
         <div class="form-grid">
           <label>采购品名<input v-model="demandForm.name" required maxlength="100"></label>
           <label>类别<select v-model="demandForm.category_id" required>
@@ -301,9 +352,9 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
           <label>数量<input v-model="demandForm.quantity" type="number" min="0.01" max="9999999999" step="0.01" required></label>
           <label>单位<input v-model="demandForm.unit" required maxlength="10"></label>
           <label>截止日期<input v-model="demandForm.deadline" type="date" :min="today" required></label>
-          <label>收货地区<input v-model="demandForm.delivery_region" required maxlength="120" placeholder="如：广东省广州市白云区"><small class="muted">填写省、市、区县即可，具体地址可在私聊中确认。</small></label>
+          <label>收货地区<RegionSelect v-model="demandForm.delivery_region" value-mode="path" required label="收货地区" placeholder="选择或搜索收货地区"/><InfoTip label="收货地区说明" text="选择省份或城市，具体地址可在私聊中确认。"/></label>
         </div>
-        <label>采购说明<textarea v-model="demandForm.description" required maxlength="1500" rows="3" placeholder="请说明品种、规格、品质要求、包装及期望交货安排。"></textarea></label>
+        <label>采购说明<textarea v-model="demandForm.description" required maxlength="1500" rows="3" placeholder="品种、规格及交货安排"></textarea></label>
         <div class="profile-form-actions"><button class="outline" type="button" :disabled="busy" @click="demandOpen = false">取消</button>
           <button class="primary" :disabled="busy">{{ busy ? '正在提交…' : demandForm.id ? '保存并重新提交审核' : '提交审核' }}</button></div>
       </form>
@@ -321,10 +372,10 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
           <p :id="'demand-description-'+demand.id" class="preserve demand-description" :class="{'is-expanded':expandedDemands.has(demand.id)}">{{ demand.description }}</p>
           <button type="button" class="text-btn demand-expand" :aria-expanded="expandedDemands.has(demand.id)" :aria-controls="'demand-description-'+demand.id" @click="toggleDemand(demand.id)">{{ expandedDemands.has(demand.id) ? '收起详情' : '查看详情' }}</button>
           <div class="demand-card-footer">
-            <div class="user-cell"><span class="subpage-avatar">{{ demand.buyer_name.slice(0,1) }}</span>
+            <div class="user-cell"><UserAvatar class="subpage-avatar" :src="demand.buyer_avatar"/>
               <span>{{ demand.buyer_name }}<small>@{{ demand.username }}</small></span></div>
             <button v-if="user?.role === 'FARMER' && demand.status === 'APPROVED' && demand.deadline>=today" class="outline"
-              @click="emit('chat', { id: demand.buyer_id, name: demand.buyer_name })">私聊采购方</button>
+              @click="emit('chat', { id: demand.buyer_id, name: demand.buyer_name, avatar: demand.buyer_avatar })">私聊采购方</button>
           </div>
           <p class="demand-date muted">{{ demand.closed_at ? '关闭于 '+dateTime(demand.closed_at) : demand.updated_at ? '更新于 '+dateTime(demand.updated_at) : '发布于 '+dateTime(demand.created_at) }}</p>
           <div v-if="page==='demands' && user?.id===demand.buyer_id && demand.status!=='CLOSED'" class="actions demand-owner-actions">
@@ -335,7 +386,6 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
             <strong>审核意见</strong><p class="preserve">{{ demand.review_comment }}</p>
           </div>
           <div v-if="user?.role === 'ADMIN' && demand.status === 'PENDING'" class="demand-review-note">
-            <label>审核意见<textarea v-model="reviewComments[demand.id]" maxlength="500" rows="2"></textarea></label>
             <div class="actions">
               <button class="primary" :disabled="busy" @click="review(demand, 'APPROVED')">审核通过</button>
               <button class="outline" :disabled="busy" @click="review(demand, 'REJECTED')">驳回</button>
@@ -371,57 +421,72 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
     </template>
 
     <template v-else-if="page === 'chats'">
-      <PageHeading title="私聊"><span class="muted" role="status">{{ {online:'● 实时连接中',connecting:'正在连接…',reconnecting:'连接中断，正在重连…',offline:'尚未连接'}[chatState.status] }}</span></PageHeading>
+      <PageHeading title="私聊"><span v-if="chatState.status !== 'online'" class="muted" role="status">{{ {online:'● 实时连接中',connecting:'正在连接…',reconnecting:'连接中断，正在重连…',offline:'尚未连接'}[chatState.status] }}</span></PageHeading>
       <div class="subpage-panel chat-workspace">
         <aside class="chat-contact-list" aria-label="会话列表">
           <div class="chat-list-heading"><h2>消息</h2><span>{{ peers.length }}</span></div>
           <label class="chat-contact-search"><HomeIcon name="search"/><input v-model="peerSearch" aria-label="搜索会话" placeholder="搜索联系人"></label>
           <div class="chat-contacts-scroll">
             <button v-if="peer && !peers.some(item => item.id === peer.id)" class="chat-contact selected" aria-pressed="true">
-              <span class="subpage-avatar">{{ peer.name.slice(0,1) }}</span><span class="chat-contact-copy"><strong>{{ peer.name }}</strong><small>新会话</small></span>
+              <UserAvatar class="subpage-avatar" :src="peer.avatar"/><span class="chat-contact-copy"><strong>{{ peer.name }}</strong></span>
             </button>
             <button v-for="item in visiblePeers" :key="item.id" class="chat-contact"
               :class="{ selected: peer?.id === item.id }" :aria-pressed="peer?.id === item.id" :disabled="busy" @click="pickPeer(item)">
-              <span class="subpage-avatar">{{ item.name.slice(0,1) }}</span>
-              <span class="chat-contact-copy"><strong>{{ item.name }}</strong><small>{{ item.username ? '@' + item.username : '站内会话' }}</small></span>
+              <UserAvatar class="subpage-avatar" :src="item.avatar"/>
+              <span class="chat-contact-copy"><strong>{{ item.name }}</strong><small>{{ item.username ? '@' + item.username : '' }}</small></span>
             </button>
             <div v-if="!visiblePeers.length && !peer" class="chat-list-empty"><HomeIcon name="chat"/><strong>{{ peerSearch ? '没有匹配的联系人' : '暂无会话' }}</strong></div>
           </div>
         </aside>
         <section v-if="peer" class="chat-thread" :aria-label="'与' + peer.name + '的会话'">
-          <div class="chat-thread-heading"><span class="subpage-avatar">{{ peer.name.slice(0,1) }}</span><div><h2>{{ peer.name }}</h2><span>站内会话{{ peer.username ? ' · @' + peer.username : '' }}</span></div><HomeIcon class="chat-header-icon" name="chat"/></div>
+          <div class="chat-thread-heading">
+            <component :is="user?.role === 'BUYER' ? 'button' : 'div'" class="chat-peer-profile"
+              :type="user?.role === 'BUYER' ? 'button' : undefined"
+              :aria-label="user?.role === 'BUYER' ? '查看' + peer.name + '的主页' : undefined"
+              @click="user?.role === 'BUYER' && emit('farmer', peer.id)">
+              <UserAvatar class="subpage-avatar" :src="peer.avatar"/>
+              <span class="chat-peer-copy"><strong class="chat-peer-name">{{ peer.name }}</strong><span v-if="peer.username">@{{ peer.username }}</span></span>
+            </component>
+            <HomeIcon class="chat-header-icon" name="chat"/>
+          </div>
           <div ref="thread" class="chat-messages" aria-label="聊天记录" aria-live="polite">
             <button v-if="older" class="text-btn earlier-messages" :disabled="busy" @click="action(() => loadMessages(messages[0].id))">查看更早消息</button>
             <article v-for="message in messages" :key="message.id" class="chat-message" :class="{ 'mine-message': message.sender_id === user.id }">
-              <span class="chat-message-avatar">{{ (message.sender_id === user.id ? user.name : peer.name).slice(0,1) }}</span>
+              <UserAvatar class="chat-message-avatar" :src="message.sender_id === user.id ? user.avatar : peer.avatar"/>
               <div class="chat-message-body">
                 <div class="chat-message-meta"><strong>{{ message.sender_id === user.id ? '我' : peer.name }}</strong><time>{{ dateTime(message.created_at) }}</time></div>
                 <div class="chat-bubble"><p v-if="message.body" class="preserve">{{ message.body }}</p>
-                  <button v-if="message.product_id" class="chat-product-link" @click="emit('product', { id: message.product_id })"><HomeIcon name="basket"/><span><small>商品链接</small><strong>{{ message.product_name }}</strong></span><HomeIcon name="northeast"/></button>
+                  <button v-if="message.product_id" type="button" class="chat-product-link rich-product-link" @click="emit('product', { id: message.product_id })"><ProductIdentity :product="message"/></button>
                 </div>
               </div>
             </article>
             <div v-if="!messages.length" class="chat-conversation-start"><HomeIcon name="sprout"/><strong>从一句问候，开始对接</strong><span>可以沟通数量、价格和提货安排。</span></div>
           </div>
           <form class="chat-composer" @submit.prevent="send">
-            <details class="chat-attachment">
-              <summary><HomeIcon name="basket"/>{{ attachment ? '已附上商品' : '分享商品' }}</summary>
-              <div>
-                <div class="actions"><input v-model="productSearch" aria-label="搜索可分享商品" maxlength="100" placeholder="输入商品名称" @keydown.enter.prevent="action(loadShareables)"><button type="button" class="outline" :disabled="busy" @click="action(loadShareables)">搜索</button></div>
-                <select v-model="attachment" aria-label="附上商品链接"><option value="">不附链接</option><option v-for="product in shareables" :key="product.id" :value="product.id">{{ product.name }}</option></select>
+            <button type="button" class="text-btn product-picker-toggle" :aria-expanded="productPickerOpen" @click="productPickerOpen=!productPickerOpen;productPickerOpen && loadShareables()"><HomeIcon name="basket"/>{{ attachment ? '更换商品' : '分享商品' }}</button>
+            <div v-if="productPickerOpen" class="chat-product-picker">
+              <input v-model="productSearch" aria-label="搜索当前农户商品" placeholder="搜索商品名称" maxlength="100" @keydown.enter.prevent="loadShareables" @keydown.esc.prevent.stop="productPickerOpen=false">
+              <p v-if="productSearchLoading" role="status">加载中…</p>
+              <p v-else-if="productSearchError" role="alert">{{ productSearchError }} <button type="button" @click="loadShareables">重试</button></p>
+              <div v-else-if="shareables.length" class="chat-product-results" aria-label="商品搜索结果">
+                <button v-for="product in shareables" :key="product.id" type="button" :aria-label="'选择'+product.name+'，'+product.origin+'，商品'+product.id" :disabled="busy" @click="chooseProduct(product)">
+                  <ProductIdentity :product="product" show-period show-number/><span class="product-pick-action">选择</span>
+                </button>
               </div>
-            </details>
+              <p v-else role="status">{{ productSearch.trim() ? '没有匹配的商品' : '暂无可分享商品' }}</p>
+            </div>
+            <div v-if="attachment && selectedProduct" class="chat-selected-product"><ProductIdentity :product="selectedProduct" show-number/><button type="button" :disabled="busy" aria-label="移除已选商品" @click="removeProduct">×</button></div>
             <textarea v-model="chatBody" aria-label="消息" placeholder="输入消息，聊聊供货与采购细节…" maxlength="1000" rows="3" @keydown="composerKeydown"></textarea>
-            <div class="chat-composer-bottom"><span class="chat-keyboard-hint">Ctrl + Enter 发送</span><span class="chat-character-count">{{ chatBody.length }} / 1000</span><button class="primary chat-send-button" :disabled="busy || chatState.status !== 'online' || (!chatBody.trim() && !attachment)">发送<HomeIcon name="send"/></button></div>
+            <div class="chat-composer-bottom"><InfoTip label="发送快捷键" text="Ctrl 或 Cmd + Enter 发送。"/><span class="chat-character-count">{{ chatBody.length }} / 1000</span><button class="primary chat-send-button" :disabled="busy || chatState.status !== 'online' || (!chatBody.trim() && !attachment)">发送<HomeIcon name="send"/></button></div>
           </form>
         </section>
-        <div v-else class="chat-empty"><span class="chat-empty-icon"><HomeIcon name="chat"/></span><h2>选择一个会话</h2><p>从商品详情或采购需求联系对方，<br>在这里继续沟通。</p></div>
+        <div v-else class="chat-empty"><span class="chat-empty-icon"><HomeIcon name="chat"/></span><h2>选择一个会话</h2></div>
       </div>
     </template>
 
     <template v-else-if="page === 'farmer' && farmer">
       <div class="subpage-panel farmer-profile-header">
-        <span class="subpage-avatar">{{ farmer.name.slice(0, 1) }}</span>
+        <UserAvatar class="subpage-avatar" :src="farmer.avatar"/>
         <div><h1>{{ farmer.name }}</h1><p>@{{ farmer.username }} <span v-if="farmer.city_code">· {{ cityName(farmer.city_code) }}</span></p></div>
         <button v-if="user?.role === 'BUYER'" class="outline" @click="emit('chat', farmer)">私聊农户</button>
       </div>
@@ -436,20 +501,52 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
         <section class="farmer-timeline">
           <h2>农场动态</h2>
           <form v-if="user?.id === farmer.id" class="subpage-panel demand-editor" @submit.prevent="post">
-            <label>发布农场动态<textarea v-model="postBody" maxlength="1500" rows="3" required></textarea></label>
-            <button class="primary" :disabled="busy || !postBody.trim()">发布动态</button>
+            <label>发布农场动态<textarea v-model="postBody" maxlength="1500" rows="3" :required="!postImages.length" :disabled="busy"></textarea></label>
+            <div v-if="postImages.length" class="post-image-previews">
+              <div v-for="(image,index) in postImages" :key="image" class="post-image-preview">
+                <img :src="image" :alt="'待发布图片 '+(index+1)">
+                <button type="button" :aria-label="'移除图片 '+(index+1)" :disabled="busy || postUploading" @click="postImages.splice(index,1)">×</button>
+              </div>
+            </div>
+            <div class="post-editor-actions">
+              <label class="post-upload-label">添加图片<input type="file" aria-label="上传动态图片" accept="image/png,image/jpeg" multiple :disabled="busy || postUploading || postImages.length>=9" @change="uploadPostImages"></label>
+              <InfoTip label="动态图片要求" text="最多9张，支持PNG、JPEG，每张不超过3MB。"/>
+              <span v-if="postUploading" role="status">上传中…</span>
+              <button class="primary" :disabled="busy || postUploading || (!postBody.trim() && !postImages.length)">发布动态</button>
+            </div>
           </form>
           <article v-for="entry in farmer.posts" :key="entry.id" class="subpage-panel timeline-entry">
-            <time :datetime="entry.created_at">{{ dateTime(entry.created_at) }}</time><p class="preserve">{{ entry.body }}</p>
+            <time :datetime="entry.created_at">{{ dateTime(entry.created_at) }}</time><p v-if="entry.body" class="preserve">{{ entry.body }}</p>
+            <div v-if="entry.images?.length" class="post-image-gallery" :class="{'single-image':entry.images.length===1}">
+              <a v-for="(image,index) in entry.images" :key="index" :href="image" target="_blank" rel="noopener" :aria-label="'查看动态图片 '+(index+1)"><img :src="image" :alt="'农场动态图片 '+(index+1)" loading="lazy"></a>
+            </div>
           </article>
           <div v-if="!farmer.posts.length" class="subpage-empty"><strong>暂无农场动态</strong></div>
         </section>
       </div>
     </template>
+    <ReviewDialog v-if="reviewRequest" :result="reviewRequest.result" :subject="reviewRequest.demand.name"
+      :submit="submitReview" @cancel="reviewRequest=null" @complete="reviewCompleted"/>
   </section>
 </template>
 
 <style scoped>
+.post-editor-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:16px; }
+.post-editor-actions > button.primary { margin-left:auto; }
+.post-upload-label { position:relative; display:inline-flex; align-items:center; overflow:hidden; margin:0; padding:8px 14px; border:1px solid #cedcc5; border-radius:3px; color:#315b38; cursor:pointer; }
+.post-upload-label input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.post-upload-label:focus-within { outline:2px solid #547541; outline-offset:3px; }
+.post-upload-label:has(input:disabled) { opacity:.5; cursor:not-allowed; }
+.post-image-previews { display:flex; flex-wrap:wrap; gap:12px; margin-top:12px; }
+.post-image-preview { position:relative; width:96px; height:96px; }
+.post-image-preview img { width:100%; height:100%; object-fit:cover; border-radius:3px; }
+.post-image-preview button { position:absolute; top:2px; right:2px; padding:0; width:26px; height:26px; background:#fffefa; border-radius:3px; }
+.post-image-gallery { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; max-width:720px; margin-top:16px; }
+.post-image-gallery a { display:block; min-width:0; }
+.post-image-gallery img { display:block; width:100%; aspect-ratio:1; object-fit:cover; border-radius:3px; }
+.post-image-gallery.single-image { grid-template-columns:minmax(0,420px); }
+.post-image-gallery.single-image img { aspect-ratio:auto; max-height:520px; object-fit:contain; object-position:left center; }
+@media(max-width:480px){.post-image-gallery { gap:8px; }.post-image-preview { width:80px; height:80px; }}
 .demand-card { display:flex; flex-direction:column; min-width:0; }
 .demand-card-heading h2 { line-height:1.5; overflow-wrap:anywhere; }
 .demand-card-heading .status-pill { flex-shrink:0; }

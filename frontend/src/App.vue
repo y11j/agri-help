@@ -1,10 +1,19 @@
 <script>
+import { buildMarketQuery } from './market-filters.js';
+import UserAvatar from './components/UserAvatar.vue';
+import RegionSelect from './components/RegionSelect.vue';
+import ChineseDateInput from './components/ChineseDateInput.vue';
 import PageHeading from './components/PageHeading.vue';
+import ReviewDialog from './components/ReviewDialog.vue';
+import AiReviewPanel from './components/AiReviewPanel.vue';
+import InfoTip from './components/InfoTip.vue';
 import ProductCard from './components/ProductCard.vue';
+import ProductIdentity from './components/ProductIdentity.vue';
 import MarketFeed from './components/MarketFeed.vue';
 import ProductForm from './components/ProductForm.vue';
 import OrderProgressDialog from './components/OrderProgressDialog.vue';
 import ExpiryBadge from './components/ExpiryBadge.vue';
+import { createNavigation } from './navigation.js';
 import {api} from "./api.js";
 import SideNavigation from "./components/SideNavigation.vue";
 import PaginationBar from "./components/PaginationBar.vue";
@@ -15,10 +24,14 @@ import './marketplace.css';
 import { connectChat, disconnectChat } from './chat.js';
 
 export default {
- components:{ExpiryBadge,OrderProgressDialog,PageHeading,SideNavigation,PaginationBar,ProductCard,MarketFeed,ProductForm,HomeDashboard,MarketplaceDesk,MarketplaceProfileFields},
+ components:{AiReviewPanel,ReviewDialog,ProductIdentity,InfoTip,RegionSelect,ChineseDateInput,ExpiryBadge,OrderProgressDialog,PageHeading,SideNavigation,PaginationBar,ProductCard,MarketFeed,ProductForm,HomeDashboard,MarketplaceDesk,MarketplaceProfileFields},
  watch: {'user.id'(){ connectChat(this.user); this.loadFavorites().catch(e => this.toast(e.message,true)); }},
- data(){return {orderProgress:null,favoriteIds:[],homeRecommendationMode:'recommended',user:null,page:'home',homeProducts:[],homeLoading:false,context:null,unread:0,inboxPreview:[],keyword:'',demandKeyword:'',marketTab:'supplies',marketLoadingMore:false,marketLoadError:'',marketPriceOpen:false,productRequest:0,favorites:[],orderFilter:'',applicationFocus:null,modal:'',registering:false,auth:{username:'',password:'',name:'',phone:'',role:'FARMER'},categories:[],products:[],total:0,currentPage:1,query:{},loading:false,busy:false,uploading:false,message:'',messageError:false,form:{},detail:null,reviewComment:'',application:{},sale:{quantity:''},selectedReviewIds:[],batchReview:{ids:[],result:'APPROVED',comment:''},notices:[],noticeForm:{},users:[],applications:[],profile:{},userForm:{},userKeyword:'',stats:{},roles:{FARMER:'农户',BUYER:'采购方 / 助农用户',ADMIN:'管理员'},productStates:['PENDING','APPROVED','REJECTED','WITHDRAWN','SOLD'],statLabels:[['users','注册用户'],['products','滞销登记'],['pending','待审核信息'],['approved','审核通过'],['applications','对接申请'],['completed','已完成对接']]};},
+ data(){return {orderProgress:null,favoriteIds:[],homeRecommendationMode:'recommended',user:null,page:'home',homeProducts:[],homeLoading:false,context:null,unread:0,inboxPreview:[],keyword:'',demandKeyword:'',marketTab:'supplies',marketFilters:{},marketFilterError:'',marketLoadingMore:false,marketLoadError:'',productRequest:0,favorites:[],orderFilter:'',applicationFocus:null,modal:'',registering:false,auth:{username:'',password:'',name:'',phone:'',role:'FARMER'},categories:[],products:[],total:0,currentPage:1,query:{},loading:false,busy:false,uploading:false,message:'',messageError:false,form:{},detail:null,application:{},sale:{quantity:''},selectedReviewIds:[],reviewPendingTotal:null,reviewRequest:null,notices:[],noticeForm:{},users:[],applications:[],profile:{},userForm:{},userKeyword:'',stats:{},roles:{FARMER:'农户',BUYER:'采购方 / 助农用户',ADMIN:'管理员'},productStates:['PENDING','APPROVED','REJECTED','WITHDRAWN','SOLD'],statLabels:[['users','注册用户'],['products','滞销登记'],['pending','待审核信息'],['approved','审核通过'],['applications','对接申请'],['completed','已完成对接']]};},
  computed:{
+   marketFiltersDirty(){
+     try { const {name,keyword,selection,available,sort,...applied} = this.query; return JSON.stringify(buildMarketQuery(this.marketFilters)) !== JSON.stringify(buildMarketQuery(applied)); }
+     catch { return true; }
+   },
    pendingReviewProducts(){return this.page==='review'?this.products.filter(p=>p.status==='PENDING'):[];},
    allReviewsSelected(){return this.pendingReviewProducts.length>0&&this.pendingReviewProducts.every(p=>this.selectedReviewIds.includes(p.id));},
    orderStages(){return ['PENDING','WAITING_PAYMENT','WAITING_SHIPMENT','WAITING_RECEIPT','COMPLETED'];},
@@ -27,15 +40,110 @@ export default {
        ? this.applications.filter(order => this.orderState(order.status) === this.orderFilter)
        : this.applications;
    },
-   today(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;},modalTitle(){return {orderProgress:'订单进度',auth:this.registering?'欢迎加入乡遇':'欢迎回来',product:this.form.id?'修改滞销登记':'登记滞销农产品',detail:'农产品详情',apply:'发起对接申请',sale:'登记售出数量',batchReview:this.batchReview.result==='APPROVED'?'批量审核通过':'批量审核驳回',userEdit:'修改用户资料',notice:this.noticeForm.id?'编辑公告':'发布公告'}[this.modal];}},
- async mounted(){document.addEventListener('keydown',e=>{if(e.key==='Escape')this.closeModal();});try{const [u,c]=await Promise.all([this.api('/auth/me'),this.api('/categories')]);this.user=u.guest?null:u;this.categories=c;await this.loadHome();
+   today(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;},modalTitle(){return {orderProgress:'订单进度',auth:this.registering?'注册账号':'账号登录',product:this.form.id?'修改滞销登记':'登记滞销农产品',detail:'农产品详情',apply:'发起对接申请',sale:'登记售出数量',userEdit:'修改用户资料',notice:this.noticeForm.id?'编辑公告':'发布公告'}[this.modal];}},
+ async mounted(){document.addEventListener('keydown',e=>{if(e.key==='Escape')this.closeModal();});try{const [u,c]=await Promise.all([this.api('/auth/me'),this.api('/categories')]);this.user=u.guest?null:u;this.categories=c;
+    this.navigation = createNavigation(window, route => this.restoreNavigation(route));
+    await this.restoreNavigation(this.navigation.initial);
     this.refreshInbox();
     window.addEventListener('chat-message', this.refreshInbox);
     window.addEventListener('chat-ready', this.refreshInbox);
     this.inboxTimer = setInterval(() => { if (!document.hidden) this.refreshInbox(); }, 10000);
   }catch(e){this.toast(e.message,true);}},
- beforeUnmount(){clearInterval(this.inboxTimer);disconnectChat();window.removeEventListener('chat-message',this.refreshInbox);window.removeEventListener('chat-ready',this.refreshInbox);},
+ beforeUnmount(){this.navigation?.dispose();clearInterval(this.inboxTimer);disconnectChat();window.removeEventListener('chat-message',this.refreshInbox);window.removeEventListener('chat-ready',this.refreshInbox);},
  methods:{api,
+    async applyMarketFilters() {
+      this.marketFilterError = '';
+      let query;
+      try { query = buildMarketQuery({...this.marketFilters,selection:this.query.selection,available:this.query.available,sort:this.query.sort}, this.query.name); }
+      catch (error) { this.marketFilterError = error.message; return; }
+      await this.action(async () => {
+        this.query = query;
+        this.currentPage = 1;
+        await this.loadProducts();
+      });
+    },
+    async searchMarketName() {
+      await this.action(async () => {
+        const query = {...this.query};
+        delete query.keyword;
+        if (this.keyword.trim()) query.name = this.keyword.trim();
+        else delete query.name;
+        this.query = query;
+        this.currentPage = 1;
+        await this.loadProducts();
+      });
+    },
+    async chooseMarketSort(sort) {
+      await this.action(async () => {
+        const query = {...this.query};
+        if (sort === 'recommended') delete query.sort;
+        else query.sort = sort;
+        this.query = query;
+        this.currentPage = 1;
+        await this.loadProducts();
+      });
+    },
+    async chooseMarketTag(tag) {
+      await this.action(async () => {
+        const query = {...this.query};
+        if (tag === 'all') { delete query.selection; delete query.available; }
+        else if (tag === 'available') {
+          if (query.available === 'yes') delete query.available;
+          else { query.available = 'yes'; if (query.selection === 'presale') delete query.selection; }
+        } else {
+          if (query.selection === tag) delete query.selection;
+          else query.selection = tag;
+          if (tag === 'presale') delete query.available;
+        }
+        this.query = query;
+        this.currentPage = 1;
+        await this.loadProducts();
+      });
+    },
+    async clearMarketFilters() {
+      await this.action(async () => {
+        this.marketFilters = {};
+        this.marketFilterError = '';
+        this.keyword = '';
+        this.query = {};
+        this.currentPage = 1;
+        await this.loadProducts();
+      });
+    },
+    switchMarketTab(tab) {
+      if (tab === this.marketTab) return;
+      const context = { marketTab: tab };
+      this.navigation?.visit(this.navigationSnapshot(), { page: 'market', context, userId: this.user?.id ?? null });
+      this.context = context;
+      this.marketTab = tab;
+    },
+    async uploadAvatar(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      if (file.size > 3 * 1024 * 1024) { this.toast('头像不能超过3MB', true); event.target.value = ''; return; }
+      this.uploading = true;
+      try {
+        const body = new FormData(); body.append('file', file);
+        const updated = await this.api('/profile/avatar', 'POST', body);
+        this.user = updated;
+        this.profile.avatar = updated.avatar;
+        this.toast('头像已更新');
+      } catch (error) { this.toast(error.message, true); }
+      finally { this.uploading = false; event.target.value = ''; }
+    },
+    navigationSnapshot() {
+      return { page: this.page, context: this.page === 'chats'
+        ? (this.$refs.marketplaceDesk?.navigationContext() || this.context) : this.page === 'market' ? { marketTab: this.marketTab } : this.context,
+        userId: this.user?.id ?? null };
+    },
+    async restoreNavigation(route) {
+      const privatePages = ['mine','ownDemands','chats','inbox','applications','favorites','review','demandReview','users','stats','profile'];
+      if ((route.userId != null && route.userId !== this.user?.id) || (!this.user && privatePages.includes(route.page))) {
+        await this.go('home', null, false);
+        return;
+      }
+      await this.go(route.page, route.context, false);
+    },
     async choosePublication(value) {
       this.query.publication=value; this.query.status=''; this.currentPage=1;
       await this.action(() => this.loadProducts());
@@ -112,16 +220,26 @@ export default {
     },
     openBatchReview(result) {
       if (!this.selectedReviewIds.length || this.busy || this.loading) return;
-      this.batchReview = { ids: [...this.selectedReviewIds], result, comment: '' };
-      this.modal = 'batchReview';
+      this.reviewRequest = { ids: [...this.selectedReviewIds], result, batch: true };
     },
-    async submitBatchReview() {
-      if (!this.batchReview.comment.trim()) return this.toast('请填写审核意见', true);
+    review(result) {
+      if (this.busy) return;
+      this.reviewRequest = { ids: [this.detail.id], result, name: this.detail.name, batch: false };
+    },
+    async submitReview(comment) {
+      const request = this.reviewRequest;
+      if (request.batch) return this.api('/products/batch-review', 'POST', { ids: request.ids, result: request.result, comment });
+      return this.api('/products/' + request.ids[0] + '/review', 'POST', { result: request.result, comment });
+    },
+    async reviewCompleted() {
+      const request = this.reviewRequest;
+      this.reviewRequest = null;
+      this.$refs.aiReviewPanel?.refresh();
+      this.modal = '';
+      this.toast((request.batch ? '已批量' : '已') + (request.result === 'APPROVED' ? '通过' : '驳回') + (request.batch ? ` ${request.ids.length} 件商品` : ''));
       await this.action(async () => {
-        const result = await this.api('/products/batch-review', 'POST', this.batchReview);
-        this.modal = '';
-        this.toast(`已批量${this.batchReview.result === 'APPROVED' ? '通过' : '驳回'} ${result.count} 件商品`);
-        await this.loadProducts();
+        if (this.page === 'home') await this.loadHome();
+        else if (['market', 'mine', 'review'].includes(this.page)) await this.loadProducts();
         await this.refreshInbox();
       });
     },
@@ -144,6 +262,7 @@ export default {
     },
     async browseHomeCategory(categoryId) {
       await this.navigate('market');
+      this.marketFilters.category_id = categoryId;
       this.query.category_id = categoryId;
       await this.loadProducts();
     },
@@ -181,34 +300,10 @@ export default {
       }
       if (page === 'chats' && this.user.role === 'ADMIN') page = 'inbox';
       if (page === 'market') {
-        this.marketTab = 'supplies';
         this.keyword = '';
-        this.demandKeyword = '';
       }
       await this.go(page, page === 'ownDemands' ? { own: true } : null);
-      if (page === 'favorites') await this.loadFavorites();
       window.scrollTo({ top: 0 });
-    },
-    async searchWorkspace() {
-      const value = this.keyword.trim();
-      if (this.page === 'demands' || this.page === 'ownDemands') {
-        await this.go(this.page, { keyword: value, own: this.page === 'ownDemands' });
-        return;
-      }
-      if (this.page !== 'market') await this.go('market');
-      if (this.marketTab === 'demands') {
-        this.demandKeyword = value;
-        return;
-      }
-      this.query.keyword = value;
-      await this.search();
-    },
-    publishSupply() {
-      if (this.marketTab === 'demands' || this.user?.role === 'BUYER') {
-        this.navigate('ownDemands');
-        return;
-      }
-      this.publish();
     },
     savedProducts() { return this.favoriteIds; },
     async saveFavorite(product) {
@@ -245,13 +340,31 @@ export default {
     showApplication(id) {
       this.go('applications', { applicationId: id });
     },
- toast(msg,error=false){this.message=msg;this.messageError=error;clearTimeout(this.messageTimer);this.messageTimer=setTimeout(()=>this.message='',5000);},async action(fn){if(this.busy)return;this.busy=true;try{await fn();}catch(e){this.toast(e.message,true);}finally{this.busy=false;}},money(n){return Number(n).toFixed(2);},dateTime(s){return String(s||'').replace('T',' ').slice(0,16);},crop(id){return {1:'🍊',2:'🥬',3:'🌾',4:'🥚',5:'🌱'}[id]||'🌱';},statusName(s,date){if(s==='APPROVED'&&date&&date<this.today)return '已过供应期';return {PENDING:'待审核',APPROVED:'正在供应',REJECTED:'审核驳回',WITHDRAWN:'已撤回',SOLD:'已售出'}[s]||s;},applicationName(s){return {PENDING:'待确认',ACCEPTED:'待付款',WAITING_PAYMENT:'待付款',WAITING_SHIPMENT:'待发货',WAITING_RECEIPT:'待收货',REJECTED:'已拒绝',COMPLETED:'已完成',CANCELLED:'已取消'}[s]||s;},closeModal(){if(!this.busy&&!this.uploading)this.modal='';},openAuth(){this.registering=false;this.modal='auth';},async go(page,context=null){this.modal='';this.page=page;this.selectedReviewIds=[];this.context=context;this.applicationFocus=context?.applicationId??null;this.orderFilter='';this.query={};this.currentPage=1;try{if(page==='home'){await this.loadHome();await this.refreshInbox();}if(['market','mine','review'].includes(page))await this.loadProducts();if(page==='applications'){
+ toast(msg,error=false){this.message=msg;this.messageError=error;clearTimeout(this.messageTimer);this.messageTimer=setTimeout(()=>this.message='',5000);},async action(fn){if(this.busy)return;this.busy=true;try{await fn();}catch(e){this.toast(e.message,true);}finally{this.busy=false;}},money(n){return Number(n).toFixed(2);},dateTime(s){return String(s||'').replace('T',' ').slice(0,16);},crop(id){return {1:'🍊',2:'🥬',3:'🌾',4:'🥚',5:'🌱'}[id]||'🌱';},statusName(s,date){if(s==='APPROVED'&&date&&date<this.today)return '已过供应期';return {PENDING:'待审核',APPROVED:'正在供应',REJECTED:'审核驳回',WITHDRAWN:'已撤回',SOLD:'已售出'}[s]||s;},applicationName(s){return {PENDING:'待确认',ACCEPTED:'待付款',WAITING_PAYMENT:'待付款',WAITING_SHIPMENT:'待发货',WAITING_RECEIPT:'待收货',REJECTED:'已拒绝',COMPLETED:'已完成',CANCELLED:'已取消'}[s]||s;},closeModal(){if(!this.busy&&!this.uploading)this.modal='';},openAuth(){this.registering=false;this.modal='auth';},async go(page,context=null,recordHistory=true){if(page==='demands'){page='market';context={...context,marketTab:'demands'};}if(recordHistory)this.navigation?.visit(this.navigationSnapshot(),{page,context,userId:this.user?.id??null});this.modal='';this.page=page;this.selectedReviewIds=[];this.context=context;this.applicationFocus=context?.applicationId??null;this.orderFilter='';this.query={};if(page==='market'){this.marketTab=context?.marketTab==='demands'?'demands':'supplies';this.marketFilters={};this.marketFilterError='';}this.currentPage=1;try{if(page==='home'){await this.loadHome();await this.refreshInbox();}if(['market','mine','review'].includes(page))await this.loadProducts();if(page==='applications'){
       this.applications=await this.api('/applications');
       if(this.applicationFocus){
         await this.$nextTick();
         document.getElementById('application-'+this.applicationFocus)?.scrollIntoView({block:'nearest'});
       }
-    }if(page==='notices')this.notices=await this.api('/notices');if(page==='users')this.users=await this.api('/admin/users');if(page==='stats')this.stats=await this.api('/admin/stats');if(page==='profile')this.profile={...this.user};}catch(e){this.toast(e.message,true);}},async loadProducts(){const request=++this.productRequest;const scopePage=this.page;this.marketLoadingMore=false;this.marketLoadError='';this.selectedReviewIds=[];this.loading=true;try{const filterEntries = Object.entries(this.query).filter(([, value]) => value != null && value !== ''); const q=new URLSearchParams([...filterEntries,['page',this.currentPage],['scope',this.page==='mine'?'mine':this.page==='review'?'admin':'public']]);const out=await this.api('/products?'+q);if(request===this.productRequest&&scopePage===this.page){this.products=out.items;this.total=out.total;}}finally{if(request===this.productRequest)this.loading=false;}},search(){this.currentPage=1;this.action(()=>this.loadProducts());},resetSearch(){this.query={};this.search();},category(id){this.query.category_id=id;this.search();},changePage(n){this.currentPage+=n;this.action(()=>this.loadProducts());},async submitAuth(){await this.action(async()=>{if(this.registering){await this.api('/auth/register','POST',this.auth);this.registering=false;this.toast('注册成功，请登录');}else{this.user=await this.api('/auth/login','POST',this.auth);this.modal='';this.auth.password='';this.toast('登录成功');await this.go('home');this.refreshInbox();}});},async logout(){await this.action(async()=>{await this.api('/auth/logout','POST');this.user=null;this.unread=0;this.inboxPreview=[];this.favorites=[];this.modal='';await this.go('home');});},publish(){if(!this.user)return this.openAuth();if(this.user.role!=='FARMER')return this.toast('请使用农户账号登记农产品',true);this.form={category_id:this.categories[0]?.id,unit:'斤',supply_start:this.today,supply_date:this.today,phone:this.user.phone,image:''};this.modal='product';},async showDetail(p){await this.action(async()=>{this.detail=await this.api('/products/'+p.id);this.reviewComment='';this.modal='detail';});},editProduct(){this.form={...this.detail};this.modal='product';},async uploadImage(e){const file=e.target.files[0];if(!file)return;if(file.size>3*1024*1024)return this.toast('图片不能超过3MB',true);this.uploading=true;try{const f=new FormData();f.append('file',file);this.form.image=(await this.api('/uploads','POST',f)).url;this.toast('图片上传成功');}catch(e){this.toast(e.message,true);}finally{this.uploading=false;}},async saveProduct(){if(!this.form.image)return this.toast('请上传至少一张产品图片',true);await this.action(async()=>{await this.api('/products'+(this.form.id?'/'+this.form.id:''),this.form.id?'PUT':'POST',this.form);this.modal='';this.toast('已提交，等待管理员审核');await this.go('mine');});},async review(result){if(!this.reviewComment.trim())return this.toast('请填写审核意见',true);await this.action(async()=>{await this.api('/products/'+this.detail.id+'/review','POST',{result,comment:this.reviewComment});this.modal='';this.toast('审核已保存');await this.loadProducts();});},async setProductStatus(status){if(!confirm(status==='SOLD'?'确认将此登记标记为已售出？':'确认撤回 / 下架此信息？'))return;await this.action(async()=>{await this.api('/products/'+this.detail.id+'/status','POST',{status});this.modal='';this.toast('状态已更新');await this.loadProducts();});},openApply(){this.application={phone:this.user.phone,quantity:'',note:''};this.modal='apply';},async submitApply(){await this.action(async()=>{await this.api('/products/'+this.detail.id+'/applications','POST',this.application);this.modal='';this.toast('申请已提交');await this.go('applications');});},async saveProfile(){await this.action(async()=>{this.user=await this.api('/profile','PUT',this.profile);window.dispatchEvent(new Event('farmer-region-changed'));this.toast('资料已保存');});},editNotice(n){this.noticeForm=n?{...n}:{title:'',content:'',status:'PUBLISHED'};this.modal='notice';},async saveNotice(){await this.action(async()=>{await this.api('/notices'+(this.noticeForm.id?'/'+this.noticeForm.id:''),this.noticeForm.id?'PUT':'POST',this.noticeForm);this.modal='';await this.go('notices');this.toast('公告已保存');});},async removeNotice(n){if(!confirm('确认删除公告“'+n.title+'”？'))return;await this.action(async()=>{await this.api('/notices/'+n.id,'DELETE');await this.go('notices');this.toast('公告已删除');});},editUser(u){this.userForm={...u};this.modal='userEdit';},async searchUsers(){await this.action(async()=>{this.users=await this.api('/admin/users?keyword='+encodeURIComponent(this.userKeyword));});},async saveUser(){await this.action(async()=>{await this.api('/admin/users/'+this.userForm.id,'PUT',{name:this.userForm.name,phone:this.userForm.phone});this.modal='';this.users=await this.api('/admin/users');this.toast('用户资料已修改');});},async toggleUser(u){if(!confirm('确认'+(u.enabled?'禁用':'启用')+'账号 '+u.username+'？'))return;await this.action(async()=>{await this.api('/admin/users/'+u.id,'PUT',{enabled:u.enabled?0:1});this.users=await this.api('/admin/users');this.toast('账号状态已更新');});}
+    }if(page==='favorites')await this.loadFavorites();if(page==='notices')this.notices=await this.api('/notices');if(page==='users')this.users=await this.api('/admin/users');if(page==='stats')this.stats=await this.api('/admin/stats');if(page==='profile')this.profile={...this.user};}catch(e){this.toast(e.message,true);}},async loadProducts(){
+      const request=++this.productRequest, scopePage=this.page;
+      this.marketLoadingMore=false;this.marketLoadError='';this.selectedReviewIds=[];this.loading=true;
+      if(scopePage==='review')this.reviewPendingTotal=null;
+      try {
+        const filterEntries=Object.entries(this.query).filter(([,value])=>value!=null&&value!=='');
+        const q=new URLSearchParams([...filterEntries,['page',this.currentPage],['scope',scopePage==='mine'?'mine':scopePage==='review'?'admin':'public']]);
+        let pendingRequest=Promise.resolve(null);
+        if(scopePage==='review'&&!q.get('status')) {
+          const pendingQuery=new URLSearchParams(q);pendingQuery.set('status','PENDING');pendingQuery.set('page','1');
+          pendingRequest=this.api('/products?'+pendingQuery);
+        }
+        const [out,pending]=await Promise.all([this.api('/products?'+q),pendingRequest]);
+        if(request===this.productRequest&&scopePage===this.page){
+          this.products=out.items;this.total=out.total;
+          if(scopePage==='review')this.reviewPendingTotal=q.get('status')==='PENDING'?out.total:pending?.total??0;
+        }
+      }finally{if(request===this.productRequest)this.loading=false;}
+    },search(){this.currentPage=1;this.action(()=>this.loadProducts());},resetSearch(){this.query={};if(this.page==='market'){this.keyword='';}this.search();},category(id){this.query.category_id=id;this.search();},changePage(n){this.currentPage+=n;this.action(()=>this.loadProducts());},async submitAuth(){await this.action(async()=>{if(this.registering){await this.api('/auth/register','POST',this.auth);this.registering=false;this.toast('注册成功，请登录');}else{this.user=await this.api('/auth/login','POST',this.auth);this.modal='';this.auth.password='';this.toast('登录成功');await this.go('home');this.refreshInbox();}});},async logout(){await this.action(async()=>{await this.api('/auth/logout','POST');this.user=null;this.unread=0;this.inboxPreview=[];this.favorites=[];this.modal='';await this.go('home');});},publish(){if(!this.user)return this.openAuth();if(this.user.role!=='FARMER')return this.toast('请使用农户账号登记农产品',true);this.form={category_id:this.categories[0]?.id,unit:'斤',supply_start:this.today,supply_date:this.today,phone:this.user.phone,image:''};this.modal='product';},async showDetail(p){await this.action(async()=>{this.detail=await this.api('/products/'+p.id);this.modal='detail';});},editProduct(){this.form={...this.detail};this.modal='product';},async uploadImage(e){const file=e.target.files[0];if(!file)return;if(file.size>3*1024*1024)return this.toast('图片不能超过3MB',true);this.uploading=true;try{const f=new FormData();f.append('file',file);this.form.image=(await this.api('/uploads','POST',f)).url;this.toast('图片上传成功');}catch(e){this.toast(e.message,true);}finally{this.uploading=false;}},async saveProduct(){if(!this.form.image)return this.toast('请上传至少一张产品图片',true);await this.action(async()=>{await this.api('/products'+(this.form.id?'/'+this.form.id:''),this.form.id?'PUT':'POST',this.form);this.modal='';this.toast('已提交，等待管理员审核');await this.go('mine');});},async setProductStatus(status){if(!confirm(status==='SOLD'?'确认将此登记标记为已售出？':'确认撤回 / 下架此信息？'))return;await this.action(async()=>{await this.api('/products/'+this.detail.id+'/status','POST',{status});this.modal='';this.toast('状态已更新');await this.loadProducts();});},openApply(){this.application={phone:this.user.phone,quantity:'',note:''};this.modal='apply';},async submitApply(){await this.action(async()=>{await this.api('/products/'+this.detail.id+'/applications','POST',this.application);this.modal='';this.toast('申请已提交');await this.go('applications');});},async saveProfile(){await this.action(async()=>{this.user=await this.api('/profile','PUT',this.profile);window.dispatchEvent(new Event('farmer-region-changed'));this.toast('资料已保存');});},editNotice(n){this.noticeForm=n?{...n}:{title:'',content:'',status:'PUBLISHED'};this.modal='notice';},async saveNotice(){await this.action(async()=>{await this.api('/notices'+(this.noticeForm.id?'/'+this.noticeForm.id:''),this.noticeForm.id?'PUT':'POST',this.noticeForm);this.modal='';await this.go('notices');this.toast('公告已保存');});},async removeNotice(n){if(!confirm('确认删除公告“'+n.title+'”？'))return;await this.action(async()=>{await this.api('/notices/'+n.id,'DELETE');await this.go('notices');this.toast('公告已删除');});},editUser(u){this.userForm={...u};this.modal='userEdit';},async searchUsers(){await this.action(async()=>{this.users=await this.api('/admin/users?keyword='+encodeURIComponent(this.userKeyword));});},async saveUser(){await this.action(async()=>{await this.api('/admin/users/'+this.userForm.id,'PUT',{name:this.userForm.name,phone:this.userForm.phone});this.modal='';this.users=await this.api('/admin/users');this.toast('用户资料已修改');});},async toggleUser(u){if(!confirm('确认'+(u.enabled?'禁用':'启用')+'账号 '+u.username+'？'))return;await this.action(async()=>{await this.api('/admin/users/'+u.id,'PUT',{enabled:u.enabled?0:1});this.users=await this.api('/admin/users');this.toast('账号状态已更新');});}
  }
 };
 
@@ -269,52 +382,57 @@ export default {
   <section id="market-products" class="workspace-panel workspace-catalog" aria-labelledby="catalog-title">
     <div class="workspace-panel-title workspace-catalog-title">
       <h1 id="catalog-title">供需大厅</h1>
-      <button v-if="user?.role !== 'ADMIN'" type="button" class="outline" @click="publishSupply">
-        ＋ {{ marketTab === 'demands' || user?.role === 'BUYER' ? '发布需求' : '发布供给' }}
-      </button>
+      <button v-if="marketTab === 'supplies' && (!user || user.role === 'FARMER')" type="button" class="outline" @click="publish">＋ 发布供给</button>
     </div>
-    <nav class="catalog-tabs" aria-label="供需类型">
-      <button :class="{ selected: marketTab === 'supplies' }" @click="marketTab = 'supplies'">农产品供给</button>
-      <button :class="{ selected: marketTab === 'demands' }" @click="marketTab = 'demands'">采购需求</button>
+    <nav class="catalog-tabs market-type-tabs" aria-label="供需类型">
+      <button type="button" :class="{ selected: marketTab === 'supplies' }" :aria-pressed="marketTab === 'supplies'" @click="switchMarketTab('supplies')">农产品供给</button>
+      <button type="button" :class="{ selected: marketTab === 'demands' }" :aria-pressed="marketTab === 'demands'" @click="switchMarketTab('demands')">采购需求</button>
     </nav>
-    <form class="workspace-search catalog-search" role="search" @submit.prevent="searchWorkspace">
-      <span class="search-icon" aria-hidden="true"></span>
-      <input v-model="keyword" :aria-label="marketTab === 'supplies' ? '搜索农产品或产地' : '搜索采购需求'"
-        :placeholder="marketTab === 'supplies' ? '搜索农产品或产地，如：脐橙、白菜、稻谷' : '搜索采购需求'" maxlength="100">
-      <button class="primary" type="submit"><span class="search-icon" aria-hidden="true"></span>搜索</button>
-    </form>
     <template v-if="marketTab === 'supplies'">
-      <div class="market-filter-row">
-      <form class="catalog-filters" aria-label="供应筛选" @submit.prevent="search">
-        <select v-model="query.category_id" aria-label="全部品类" @change="search">
-          <option :value="undefined">全部品类</option>
-          <option v-for="item in categories" :key="item.id" :value="item.id">{{ item.name }}</option>
-        </select>
-        <input v-model="query.origin" aria-label="产地" placeholder="全部地区" @change="search">
-        <details class="catalog-price" @toggle="marketPriceOpen = $event.target.open">
-          <summary>价格区间</summary>
-        </details>
-        <label class="available-filter"><input v-model="query.available" type="checkbox" true-value="yes" false-value="" @change="search">仅看有现货</label>
-        <select v-model="query.sort" aria-label="供给排序" @change="search">
-          <option :value="undefined">为你推荐</option><option value="popular">热门采购</option><option value="seasonal">当季鲜品</option><option value="presale">预售好物</option><option value="newest">最新发布</option>
-          <option value="price_asc">价格从低到高</option><option value="price_desc">价格从高到低</option>
-        </select>
+      <form class="market-filter-panel market-compact-search" role="search" aria-label="供应筛选" @submit.prevent="applyMarketFilters">
+        <div class="market-compact-fields">
+          <div class="supply-search-main">
+            <span class="search-icon" aria-hidden="true"></span>
+            <input v-model="keyword" aria-label="商品名称" placeholder="搜索农产品名称" maxlength="100">
+          </div>
+          <select v-model="marketFilters.category_id" aria-label="品类">
+            <option :value="undefined">全部品类</option>
+            <option v-for="item in categories" :key="item.id" :value="item.id">{{ item.name }}</option>
+          </select>
+          <RegionSelect v-model="marketFilters.origin" placeholder="产地 / 地区"/>
+          <input v-model="marketFilters.min_price" type="number" min="0" step="0.01" aria-label="最低单价（元）" placeholder="最低单价" :aria-invalid="!!marketFilterError" aria-describedby="market-price-error">
+          <input v-model="marketFilters.max_price" type="number" min="0" step="0.01" aria-label="最高单价（元）" placeholder="最高单价" :aria-invalid="!!marketFilterError" aria-describedby="market-price-error">
+          <button type="submit" class="primary" :disabled="busy || loading">{{ loading ? '搜索中…' : '搜索' }}</button>
+          <button type="button" class="text-btn" :disabled="busy || loading" @click="clearMarketFilters">重置</button>
+        </div>
+        <p v-if="marketFilterError" id="market-price-error" class="market-filter-error" role="alert">{{ marketFilterError }}</p>
       </form>
-      <form v-if="marketPriceOpen" class="market-price-fields" aria-label="价格范围" @submit.prevent="search">
-        <input v-model="query.min_price" type="number" min="0" step="0.01" aria-label="最低单价" placeholder="最低单价">
-        <span>至</span>
-        <input v-model="query.max_price" type="number" min="0" step="0.01" aria-label="最高单价" placeholder="最高单价">
-        <button type="submit">应用</button>
-      </form>
+      <div class="market-quick-tags" role="group" aria-label="快捷筛选，点击立即生效">
+        <span class="market-quick-label">快捷筛选</span>
+        <button type="button" :aria-pressed="!query.selection && !query.available" :disabled="busy || loading" @click="chooseMarketTag('all')">全部</button>
+        <button v-for="[value,label] in [['popular','热门采购'],['seasonal','当季鲜品'],['presale','预售好物']]" :key="value" type="button"
+          :aria-pressed="query.selection === value" :disabled="busy || loading" @click="chooseMarketTag(value)">{{ label }}</button>
+        <button type="button" :aria-pressed="query.available === 'yes'" :disabled="busy || loading" @click="chooseMarketTag('available')">仅看现货</button>
+        <span class="market-quick-divider" aria-hidden="true"></span>
+        <span class="market-quick-label">排序</span>
+        <button v-for="[value,label] in [['recommended','综合推荐'],['newest','最新发布'],['price_asc','价格从低到高'],['price_desc','价格从高到低']]" :key="value" type="button"
+          :aria-pressed="(query.sort || 'recommended') === value" :disabled="busy || loading" @click="chooseMarketSort(value)">{{ label }}</button>
       </div>
+      <div class="market-results-heading" aria-live="polite">{{ loading ? '正在查找农产品…' : '共 ' + total + ' 件农产品' }}</div>
       <div v-if="loading" class="empty">正在读取供应信息…</div>
       <div v-else-if="!products.length" class="empty">暂无符合条件的农产品。</div>
       <MarketFeed v-else :products="products" :total="total" :has-more="currentPage * 9 < total" :loading="marketLoadingMore"
         :error="marketLoadError" :status-name="statusName" :money="money" :crop="crop" :date-time="dateTime"
         @detail="showDetail" @farmer="openFarmer" @more="loadMoreMarket"/>
     </template>
-    <MarketplaceDesk v-else :key="'demand-tab:' + demandKeyword" page="demands" embedded :keyword="demandKeyword"
-      :user="user" :categories="categories" :today="today" :date-time="dateTime" @chat="openChat"/>
+    <template v-else>
+      <form class="workspace-search catalog-search" role="search" @submit.prevent="demandKeyword=$event.target.elements.demandSearch.value.trim()">
+        <input name="demandSearch" :value="demandKeyword" aria-label="搜索采购需求" placeholder="搜索采购需求" maxlength="100">
+        <button class="primary" type="submit">搜索</button>
+      </form>
+      <MarketplaceDesk page="demands" embedded :keyword="demandKeyword"
+        :user="user" :categories="categories" :today="today" :date-time="dateTime" @chat="openChat"/>
+    </template>
   </section>
 
 </div>
@@ -330,6 +448,7 @@ export default {
   <PageHeading :title="page === 'mine' ? '我的发布' : '商品审核'">
     <button v-if="page === 'mine'" class="primary" @click="publish">＋ 新增登记</button>
   </PageHeading>
+  <AiReviewPanel v-if="page==='review'" ref="aiReviewPanel" kind="PRODUCT" @changed="!selectedReviewIds.length && action(() => loadProducts())"/>
   <nav v-if="page==='mine'" class="subpage-tabs publication-tabs" aria-label="发布状态">
     <button v-for="[value,label] in [['','全部登记'],['pending','待审核'],['published','已公开'],['rejected','已驳回'],['expiring','即将截止'],['expired','已过期'],['ended','已结束']]" :key="value"
       :class="{selected:(query.publication || '')===value}" :disabled="busy || loading" @click="choosePublication(value)">{{ label }}</button>
@@ -341,10 +460,10 @@ export default {
         <input v-model="query.name" aria-label="农产品名称" placeholder="搜索农产品名称">
       </div>
       <div class="supply-search-filters">
-        <input v-model="query.origin" aria-label="产地" placeholder="产地 / 地区">
+        <RegionSelect v-model="query.origin"/>
         <input v-model="query.min_price" type="number" min="0" step="0.01" aria-label="最低单价" placeholder="最低单价">
         <input v-model="query.max_price" type="number" min="0" step="0.01" aria-label="最高单价" placeholder="最高单价">
-        <input v-model="query.since" type="date" aria-label="发布起始日期" title="发布起始日期">
+        <ChineseDateInput v-model="query.since"/>
         <select v-if="page === 'review'" v-model="query.status" aria-label="状态">
           <option :value="undefined">全部状态</option>
           <option v-for="state in productStates" :key="state" :value="state">{{ statusName(state) }}</option>
@@ -356,6 +475,9 @@ export default {
     <div class="category-tabs">
       <button :class="{ selected: !query.category_id }" @click="category('')">全部农产品</button>
       <button v-for="item in categories" :key="item.id" :class="{ selected: query.category_id === item.id }" @click="category(item.id)">{{ item.name }}</button>
+      <span v-if="page === 'review'" class="review-pending-count" role="status" title="当前筛选条件下的待审核商品总数">
+        待审核 <strong>{{ loading || reviewPendingTotal === null ? '—' : reviewPendingTotal }}</strong> 件
+      </span>
     </div>
     <div v-if="page === 'review'" class="batch-review-toolbar">
       <label class="batch-review-select-all"><input type="checkbox" :checked="allReviewsSelected"
@@ -393,7 +515,7 @@ export default {
   </nav>
   <article v-for="a in visibleOrders" :key="a.id" :id="'application-'+a.id" class="subpage-panel order-card"
     :class="{ 'focused-application': applicationFocus === a.id }">
-    <div class="order-card-heading"><div><h2>{{ a.product_name }}</h2><small>订单 #{{ a.id }} · {{ dateTime(a.created_at) }}</small></div>
+    <div class="order-card-heading"><div><button type="button" class="order-identity-link" @click="showDetail({id:a.product_id})"><ProductIdentity :product="a" show-number/></button><small class="order-number">订单 #{{ a.id }} · {{ dateTime(a.created_at) }}</small><InfoTip v-if="!a.snapshot_version" label="历史订单资料说明" text="此订单创建于商品快照启用前，图片、名称和单价按当前商品资料展示。"/></div>
       <span class="status-pill" :data-state="orderState(a.status)">{{ applicationName(a.status) }}</span>
     </div>
     <ol v-if="orderStep(a.status) >= 0" class="order-progress" aria-label="对接进度">
@@ -402,6 +524,7 @@ export default {
     </ol>
     <dl class="order-details">
       <div><dt>采购方</dt><dd>{{ a.buyer_name }}</dd></div>
+      <div><dt>单价</dt><dd>¥{{ money(a.unit_price) }}/{{ a.unit }}</dd></div>
       <div><dt>意向数量</dt><dd>{{ a.quantity }} {{ a.unit }}</dd></div>
       <div><dt>采购方电话</dt><dd>{{ a.phone }}</dd></div>
       <div><dt>农户电话</dt><dd>{{ a.farmer_phone }}</dd></div>
@@ -446,7 +569,12 @@ export default {
   <PageHeading title="个人资料"/>
   <div class="profile-layout">
     <aside class="subpage-panel profile-summary">
-      <span class="subpage-avatar">{{ user.name.slice(0, 1) }}</span>
+      <button type="button" class="profile-avatar-button" :disabled="busy || uploading" aria-label="更换头像" title="点击更换头像（JPG、PNG，最大3MB）" @click="$refs.avatarFile.click()">
+        <UserAvatar class="profile-avatar-image" :src="user.avatar"/>
+        <span class="profile-avatar-overlay">{{ uploading ? '上传中…' : '更换头像' }}</span>
+      </button>
+      <input ref="avatarFile" class="profile-avatar-file" type="file" accept="image/png,image/jpeg" :disabled="busy || uploading" aria-label="选择头像图片" @change="uploadAvatar">
+      <span v-if="uploading" class="muted" role="status">正在上传头像…</span>
       <h2>{{ user.name }}</h2><p>@{{ user.username }}</p>
       <span class="status-pill">{{ roles[user.role] }}</span>
       <button v-if="user.role === 'FARMER'" class="outline" @click="openFarmer(user.id)">查看我的农户主页</button>
@@ -456,10 +584,10 @@ export default {
       <div class="form-grid"><label>姓名 / 机构名称<input v-model="profile.name" required maxlength="60"></label>
         <label>联系电话<input v-model="profile.phone" required maxlength="30"></label></div>
       <div v-if="user.role !== 'ADMIN'" class="profile-edit-section">
-        <h2>{{ user.role === 'FARMER' ? '作物与产地' : '采购偏好' }}</h2>
-        <MarketplaceProfileFields :form="profile" :role="user.role"/>
+        <h2>{{ user.role === 'FARMER' ? '作物与产地' : '采购偏好' }}<InfoTip v-if="user.role === 'BUYER'" label="采购偏好说明" text="最多选择12项，用于推荐货源。"/></h2>
+        <MarketplaceProfileFields :form="profile" :role="user.role" hide-buyer-tip/>
       </div>
-      <div class="profile-form-actions"><button class="primary" :disabled="busy">保存资料</button></div>
+      <div class="profile-form-actions"><button class="primary" :disabled="busy || uploading">保存资料</button></div>
     </form>
   </div>
 </section>
@@ -473,7 +601,7 @@ export default {
     </form>
     <div class="table-wrap"><table><thead><tr><th>账号</th><th>角色</th><th>联系电话</th><th>状态</th><th>操作</th></tr></thead>
       <tbody><tr v-for="u in users" :key="u.id">
-        <td><div class="user-cell"><span class="subpage-avatar">{{ u.name.slice(0, 1) }}</span><div><strong>{{ u.name }}</strong><small>@{{ u.username }}</small></div></div></td>
+        <td><div class="user-cell"><UserAvatar class="subpage-avatar" :src="u.avatar"/><div><strong>{{ u.name }}</strong><small>@{{ u.username }}</small></div></div></td>
         <td>{{ roles[u.role] }}</td><td>{{ u.phone }}</td>
         <td><span class="status-pill" :data-state="u.enabled ? 'APPROVED' : 'REJECTED'">{{ u.enabled ? '正常' : '已禁用' }}</span></td>
         <td><div class="actions"><button class="outline" @click="editUser(u)">修改资料</button><button v-if="u.role !== 'ADMIN'" class="text-btn" @click="toggleUser(u)">{{ u.enabled ? '禁用' : '启用' }}</button></div></td>
@@ -497,39 +625,35 @@ export default {
 </section>
 
 <MarketplaceDesk class="subpage" v-if="['demands','ownDemands','demandReview','inbox','chats','farmer'].includes(page)"
+  ref="marketplaceDesk"
   :key="page + ':' + (context?.peer?.id || context?.farmerId || context?.notification?.id || context?.keyword || '')"
   :page="page === 'ownDemands' ? 'demands' : page" :user="user" :context="context" :categories="categories" :today="today" :date-time="dateTime"
-  @chat="openChat" @product="showDetail" @application="showApplication" @unread="unread = $event"/>
+  @chat="openChat" @farmer="openFarmer" @product="showDetail" @application="showApplication" @unread="unread = $event"/>
 </div></main>
 <div v-if="modal" class="modal-mask" @click.self="closeModal"><section class="modal" :class="{'wide':modal==='detail'||modal==='product'}" role="dialog" aria-modal="true" :aria-label="modalTitle"><div class="modal-header"><h2>{{modalTitle}}</h2><button class="close" @click="closeModal" aria-label="关闭弹窗">×</button></div>
 <form v-if="modal==='auth'" @submit.prevent="submitAuth"><div class="auth-tabs"><button type="button" :class="{selected:!registering}" @click="registering=false">账号登录</button><button type="button" :class="{selected:registering}" @click="registering=true">注册账号</button></div><label>用户名<input v-model="auth.username" required autocomplete="username" pattern="[A-Za-z0-9_]{3,40}" placeholder="3至40位字母、数字或下划线"></label><label>密码<input v-model="auth.password" type="password" required minlength="8" maxlength="100" :autocomplete="registering?'new-password':'current-password'" placeholder="至少8位"></label><template v-if="registering"><label>姓名 / 机构<input v-model="auth.name" required maxlength="60"></label><label>联系电话<input v-model="auth.phone" required maxlength="30"></label><label>身份<select v-model="auth.role"><option value="FARMER">农户（发布滞销信息）</option><option value="BUYER">采购方 / 爱心助农用户</option></select></label><MarketplaceProfileFields :form="auth" :role="auth.role"/></template><button class="primary full" :disabled="busy">{{registering?'注册并返回登录':'登录'}}</button></form>
 <OrderProgressDialog v-if="modal==='orderProgress' && orderProgress" :progress="orderProgress" :busy="busy" :application-name="applicationName"
   @transition="appStatus(orderProgress.order,$event)" @refresh="showOrderProgress(orderProgress.order)"/>
 <ProductForm v-if="modal==='product'" :form="form" :categories="categories" :today="today" :busy="busy" :uploading="uploading" @save="saveProduct" @upload="uploadImage" @cancel="closeModal"/>
-<div v-if="modal==='detail'&&detail"><div class="detail-banner" :class="'crop-'+detail.category_id"><img v-if="detail.image" :src="detail.image" :alt="detail.name"><span v-else>{{crop(detail.category_id)}}</span><div><span class="badge">{{statusName(detail.status,detail.supply_date)}}</span><h2>{{detail.name}}</h2><p>{{detail.origin}} · {{detail.category_name}}</p></div></div><div class="detail-data"><div><small>预期单价</small><strong>¥{{money(detail.price)}} / {{detail.unit}}</strong></div><div><small>供应数量</small><strong>{{detail.quantity}} {{detail.unit}}</strong></div><div><small>供应时间</small><strong>{{detail.supply_start}} 至 {{detail.supply_date}}</strong></div></div><ExpiryBadge :end="detail.supply_date" :start="detail.supply_start" :status="detail.status" :today="today"/><h3>产品与滞销说明</h3><p class="preserve">{{detail.reason}}</p><div class="contact-box">发布者：{{detail.owner_name}}<br>联系电话：{{detail.phone}}</div><div v-if="detail.reviews?.length"><h3>审核记录</h3><p v-for="r in detail.reviews">{{statusName(r.result)}} · {{r.comment}} <small>{{dateTime(r.created_at)}}</small></p></div><div class="actions detail-actions">
+<div v-if="modal==='detail'&&detail"><div class="detail-banner" :class="'crop-'+detail.category_id"><img v-if="detail.image" :src="detail.image" :alt="detail.name"><span v-else>{{crop(detail.category_id)}}</span><div><span class="badge">{{statusName(detail.status,detail.supply_date)}}</span><h2>{{detail.name}}</h2><small>商品 #{{detail.id}}</small><p>{{detail.origin}} · {{detail.category_name}}</p></div></div><div class="detail-data"><div><small>预期单价</small><strong>¥{{money(detail.price)}} / {{detail.unit}}</strong></div><div><small>供应数量</small><strong>{{detail.quantity}} {{detail.unit}}</strong></div><div><small>供应时间</small><strong>{{detail.supply_start}} 至 {{detail.supply_date}}</strong></div></div><ExpiryBadge :end="detail.supply_date" :start="detail.supply_start" :status="detail.status" :today="today"/><h3>产品与滞销说明</h3><p class="preserve">{{detail.reason}}</p><div class="contact-box">发布者：{{detail.owner_name}}<br>联系电话：{{detail.phone}}</div><div v-if="detail.reviews?.length"><h3>审核记录</h3><p v-for="r in detail.reviews">{{statusName(r.result)}} · {{r.admin_name}} · {{r.comment}} <small>{{dateTime(r.created_at)}}</small></p></div><div class="actions detail-actions">
 <button v-if="detail.status === 'APPROVED' && (!user || user.role === 'BUYER')" class="outline" @click="saveFavorite(detail)">{{ savedProducts().includes(detail.id) ? '取消收藏' : '☆ 收藏' }}</button>
 <button v-if="user?.role==='BUYER'&&detail.status==='APPROVED'&&detail.supply_date>=today&&Number(detail.quantity)>0" class="outline"
-  @click="openChat({id:detail.owner_id,name:detail.owner_name},detail)">私聊农户</button><button v-if="!user" class="primary" @click="openAuth">登录后发起对接</button><button v-if="user?.role==='BUYER'&&detail.status==='APPROVED'&&detail.supply_date>=today&&Number(detail.available_quantity)>0" class="primary" @click="openApply">发起对接申请</button><template v-if="user?.role==='FARMER'&&user.id===detail.owner_id&&detail.status!=='SOLD'"><button class="primary" :disabled="Number(detail.active_applications)>0" @click="editProduct">修改登记</button><button v-if="!['WITHDRAWN','SOLD'].includes(detail.status)" @click="setProductStatus('WITHDRAWN')">撤回</button></template><button v-if="user?.role==='FARMER'&&user.id===detail.owner_id&&detail.status!=='SOLD'&&Number(detail.quantity)>0" @click="openSale">登记售出数量</button><template v-if="user?.role==='ADMIN'&&detail.status==='PENDING'"><label class="full">审核意见<textarea v-model="reviewComment" required maxlength="500" placeholder="填写审核通过或驳回的原因"></textarea></label><button class="primary" @click="review('APPROVED')">审核通过</button><button @click="review('REJECTED')">驳回修改</button></template><button v-if="user?.role==='ADMIN'&&!['SOLD','WITHDRAWN'].includes(detail.status)" @click="setProductStatus('WITHDRAWN')">下架信息</button></div></div>
-<form v-if="modal==='batchReview'" @submit.prevent="submitBatchReview">
-  <p>将对所选 <strong>{{ batchReview.ids.length }}</strong> 件商品统一{{ batchReview.result==='APPROVED'?'审核通过':'驳回' }}。</p>
-  <p class="muted">{{ batchReview.result==='APPROVED'?'通过后商品将公开展示，并通知对应农户。':'驳回后商品保持不公开，并将审核意见通知对应农户。' }}</p>
-  <label>审核意见<textarea v-model="batchReview.comment" required maxlength="500" rows="4" placeholder="请填写本批商品的审核意见"></textarea></label>
-  <div class="batch-review-dialog-actions">
-    <button type="button" class="outline" :disabled="busy" @click="closeModal">取消</button>
-    <button class="primary" :disabled="busy || !batchReview.comment.trim()">{{busy?'正在提交…':'确认批量'+(batchReview.result==='APPROVED'?'通过':'驳回')}}</button>
-  </div>
-</form>
+  @click="openChat({id:detail.owner_id,name:detail.owner_name,avatar:detail.owner_avatar},detail)">私聊农户</button><button v-if="!user" class="primary" @click="openAuth">登录后发起对接</button><button v-if="user?.role==='BUYER'&&detail.status==='APPROVED'&&detail.supply_date>=today&&Number(detail.available_quantity)>0" class="primary" @click="openApply">发起对接申请</button><template v-if="user?.role==='FARMER'&&user.id===detail.owner_id&&detail.status!=='SOLD'"><button class="primary" :disabled="Number(detail.active_applications)>0" @click="editProduct">修改登记</button><button v-if="!['WITHDRAWN','SOLD'].includes(detail.status)" @click="setProductStatus('WITHDRAWN')">撤回</button></template><button v-if="user?.role==='FARMER'&&user.id===detail.owner_id&&detail.status!=='SOLD'&&Number(detail.quantity)>0" @click="openSale">登记售出数量</button><template v-if="user?.role==='ADMIN'&&detail.status==='PENDING'"><button class="primary" @click="review('APPROVED')">审核通过</button><button @click="review('REJECTED')">驳回修改</button></template><button v-if="user?.role==='ADMIN'&&!['SOLD','WITHDRAWN'].includes(detail.status)" @click="setProductStatus('WITHDRAWN')">下架信息</button></div></div>
 <form v-if="modal==='sale'" @submit.prevent="submitSale">
   <p>登记产品：<strong>{{detail.name}}</strong></p>
   <p>剩余库存 {{detail.quantity}} {{detail.unit}}，可登记售出 {{detail.available_quantity}} {{detail.unit}}。</p>
-  <p class="muted">填写本次在平台订单之外售出的数量。平台订单完成后会自动扣减，请勿重复登记。已接受订单的预留库存不能手动售出，库存归零自动下架。</p>
-  <label>本次售出数量（{{detail.unit}}）<input v-model="sale.quantity" required type="number" min="0.01" :max="detail.available_quantity" step="0.01"></label>
+  <InfoTip label="库存扣减规则" text="平台订单完成后自动扣减，请勿重复登记。预留库存不可手动售出，库存归零自动下架。"/>
+  <label>平台外售出数量（{{detail.unit}}）<input v-model="sale.quantity" required type="number" min="0.01" :max="detail.available_quantity" step="0.01"></label>
   <button type="button" class="text-btn" :disabled="busy || Number(detail.available_quantity)<=0" @click="sale.quantity=detail.available_quantity">填入全部可售数量</button>
   <button class="primary" :disabled="busy || Number(detail.available_quantity)<=0">确认登记并扣减库存</button>
 </form>
-<form v-if="modal==='apply'" @submit.prevent="submitApply"><p>对接产品：<strong>{{detail.name}}</strong></p><p class="muted">当前可购买 {{detail.available_quantity}} {{detail.unit}}，已扣除进行中订单的预留数量。</p><label>购买数量（{{detail.unit}}）<input v-model="application.quantity" required type="number" min="0.01" :max="detail.available_quantity" step="0.01"></label><label>需求说明<textarea v-model="application.note" required maxlength="1000" rows="4" placeholder="采购用途、规格要求、提货安排等"></textarea></label><label>联系电话<input v-model="application.phone" required maxlength="30"></label><button class="primary" :disabled="busy">提交对接申请</button></form>
+<form v-if="modal==='apply'" @submit.prevent="submitApply"><p>对接产品：<strong>{{detail.name}}</strong></p><p class="muted">可购买 {{detail.available_quantity}} {{detail.unit}} <InfoTip label="可购买数量说明" text="已扣除进行中订单的预留数量。"/></p><label>购买数量（{{detail.unit}}）<input v-model="application.quantity" required type="number" min="0.01" :max="detail.available_quantity" step="0.01"></label><label>需求说明<textarea v-model="application.note" required maxlength="1000" rows="4" placeholder="采购用途、规格要求、提货安排等"></textarea></label><label>联系电话<input v-model="application.phone" required maxlength="30"></label><button class="primary" :disabled="busy">提交对接申请</button></form>
 <form v-if="modal==='userEdit'" @submit.prevent="saveUser"><label>姓名 / 机构<input v-model="userForm.name" required maxlength="60"></label><label>联系电话<input v-model="userForm.phone" required maxlength="30"></label><button class="primary" :disabled="busy">保存用户资料</button></form>
 <form v-if="modal==='notice'" @submit.prevent="saveNotice"><label>公告标题<input v-model="noticeForm.title" required maxlength="120"></label><label>公告状态<select v-model="noticeForm.status"><option value="PUBLISHED">公开发布</option><option value="DRAFT">草稿（仅管理员可见）</option></select></label><label>公告内容<textarea v-model="noticeForm.content" required maxlength="5000" rows="8"></textarea></label><button class="primary" :disabled="busy">保存公告</button></form>
-</section></div><div v-if="message" class="toast" role="status" :class="{error:messageError}">{{message}}</div>
+</section></div>
+<ReviewDialog v-if="reviewRequest" :result="reviewRequest.result"
+  :subject="reviewRequest.batch ? `所选 ${reviewRequest.ids.length} 件商品` : reviewRequest.name"
+  :submit="submitReview" @cancel="reviewRequest=null" @complete="reviewCompleted"/>
+<div v-if="message" class="toast" role="status" :class="{error:messageError}">{{message}}</div>
 </div>
 </template>

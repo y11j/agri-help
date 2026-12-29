@@ -61,6 +61,12 @@ public class UserService {
         return sessionView(find(uid));
     }
 
+    @Transactional
+    public Map<String, Object> avatar(Map<String, Object> actor, String url) {
+        profiles.avatar(id(actor, "id"), url);
+        return sessionView(find(id(actor, "id")));
+    }
+
     public Map<String, Object> sessionView(Map<String, Object> user) {
         Map<String, Object> result = safe(user);
         result.putAll(profiles.get(id(user, "id")));

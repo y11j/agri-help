@@ -55,7 +55,6 @@
 .harvest-home .home-category-nav button:hover { background: #e8efdf; border-color: #b4c7a5; }
 .harvest-home .home-category-symbol { display: grid; place-items: center; color: #4b6e3f; flex-shrink: 0; }
 .harvest-home .home-category-symbol .home-icon { width: 25px; height: 25px; }
-.harvest-home .home-category-nav .home-category-arrow { width: 14px; height: 14px; margin-left: auto; color: #91a185; }
 .harvest-home .home-overview { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); gap: 22px; align-items: stretch; }
 .harvest-home .home-map-wrap { background: var(--home-surface); border: 1px solid var(--home-line); border-radius: 17px; min-width: 0; overflow: hidden; }
 .harvest-home .workspace-map { background: transparent; border: 0; border-radius: 0; }
@@ -134,7 +133,6 @@
   .harvest-home .home-category-nav { grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px; }
   .harvest-home .home-category-label { display: none; }
   .harvest-home .home-category-nav button { padding: 12px 9px; gap: 7px; }
-  .harvest-home .home-category-nav .home-category-arrow { display: none; }
 }
 @media (max-width: 1000px) {
   .harvest-home .home-overview { grid-template-columns: minmax(0,1fr); }

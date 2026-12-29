@@ -1,4 +1,5 @@
 <script setup>
+import InfoTip from './InfoTip.vue';
 import { ref, watch } from 'vue';
 import { api } from '../api.js';
 
@@ -26,4 +27,4 @@ watch(() => [props.name, props.unit, props.productId], ([name, unit, productId],
 }, { immediate: true });
 </script>
 
-<template><small v-if="hint" class="muted" aria-live="polite">{{ hint }}</small></template>
+<template><InfoTip v-if="hint" label="参考均价" :text="hint"/></template>

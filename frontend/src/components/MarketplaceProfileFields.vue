@@ -1,13 +1,14 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue';
-import { cities } from '../regions.js';
+import InfoTip from './InfoTip.vue';
+import { computed, onMounted, ref, useId } from 'vue';
+import RegionSelect from './RegionSelect.vue';
 import { api } from '../api.js';
 
-const props = defineProps({ form: Object, role: String });
-const provinces = [...new Set(cities.map(city => city.province))];
-const province = ref('');
+const props = defineProps({ form: Object, role: String, hideBuyerTip:Boolean });
 const groups = ref([]);
 const tagError = ref('');
+const editingTags = ref(false);
+const tagOptionsId = useId();
 const selectedTags = computed(() => (props.form.tags || '').split(/[,，、；;\s]+/).filter(Boolean));
 const allowedTags = computed(() => new Set(groups.value.flatMap(group => group.tags)));
 const oldTags = computed(() => groups.value.length ? selectedTags.value.filter(tag => !allowedTags.value.has(tag)) : []);
@@ -21,24 +22,23 @@ function toggleTag(tag) {
   if (tags.includes(tag)) props.form.tags = tags.filter(item => item !== tag).join(',');
   else if (tags.length < 12) props.form.tags = [...tags, tag].join(',');
 }
-watch(() => props.form.city_code, code => {
-  const city = cities.find(item => item.code === code);
-  if (city) province.value = city.province;
-}, { immediate: true });
-const visibleCities = computed(() => cities.filter(city => city.province === province.value));
-
-function chooseProvince(event) {
-  province.value = event.target.value;
-  props.form.city_code = cities.filter(city => city.province === province.value).length === 1
-    ? cities.find(city => city.province === province.value).code : '';
-}
 </script>
 
 <template>
   <template v-if="role === 'FARMER' || role === 'BUYER'">
     <fieldset v-if="role === 'BUYER'" class="buyer-tag-picker">
-      <legend>选择你的采购兴趣</legend>
-      <p class="muted">按行业、常购品类选择，帮助发现合适货源。已选 {{ selectedTags.length }}/12，可稍后修改。</p>
+      <legend>采购兴趣</legend>
+      <div class="tag-picker-toolbar" :class="{'is-editing':editingTags}">
+        <div v-if="!editingTags" class="selected-tag-summary">
+          <span v-for="tag in selectedTags" :key="tag" class="selected-tag-chip">{{ tag }}</span>
+          <span v-if="!selectedTags.length" class="muted">未选择标签</span>
+        </div>
+        <span v-if="editingTags" class="tag-selection-count">{{ selectedTags.length }}/12</span>
+        <InfoTip v-if="!hideBuyerTip" label="采购兴趣说明" text="最多选择12项，用于推荐货源。"/>
+        <button type="button" class="outline tag-edit-button" :aria-expanded="editingTags" :aria-controls="tagOptionsId"
+          @click="editingTags = !editingTags">{{ editingTags ? '收起' : selectedTags.length ? '修改标签' : '选择标签' }}</button>
+      </div>
+      <div v-if="editingTags" :id="tagOptionsId" class="tag-options-editor">
       <p v-if="tagError" role="alert">{{ tagError }} <button type="button" class="outline" @click="loadTags">重试</button></p>
       <div v-for="group in groups" :key="group.name" class="buyer-tag-group">
         <strong>{{ group.name }}</strong>
@@ -52,26 +52,16 @@ function chooseProvince(event) {
         <button v-for="tag in oldTags" :key="tag" type="button" @click="toggleTag(tag)">{{ tag }} ×</button>
       </div>
       <button v-if="selectedTags.length" type="button" class="outline" @click="form.tags = ''">清空选择</button>
+      </div>
     </fieldset>
     <label v-else>种植作物标签
       <input v-model="form.tags" maxlength="240"
         :placeholder="role === 'FARMER' ? '例如：蜜橘、油菜' : '例如：果汁加工、蜜橘'">
-      <small class="muted">多个标签用逗号分隔。</small>
+      <InfoTip label="作物标签格式" text="多个标签用逗号分隔。"/>
     </label>
-    <div v-if="role === 'FARMER'" class="form-grid">
-      <label>省级地区
-        <select :value="province" @change="chooseProvince">
-          <option value="">暂未选择</option>
-          <option v-for="region in provinces" :key="region">{{ region }}</option>
-        </select>
-      </label>
-      <label>市级地区
-        <select v-model="form.city_code" :disabled="!province">
-          <option value="" disabled>选择城市</option>
-          <option v-for="city in visibleCities" :key="city.code" :value="city.code">{{ city.name }}</option>
-        </select>
-      </label>
-    </div>
+    <label v-if="role === 'FARMER'">所在地区
+      <RegionSelect v-model="form.city_code" value-mode="code" label="所在地区" placeholder="选择省份或城市"/>
+    </label>
   </template>
 </template>
 
@@ -79,6 +69,12 @@ function chooseProvince(event) {
 .buyer-tag-picker { min-width: 0; margin: 8px 0; padding: 16px; border: 1px solid #dbe5d6; border-radius: 8px; }
 .buyer-tag-picker legend { font-weight: 650; color: #315b38; padding: 0 6px; }
 .buyer-tag-picker p { font-size: 12px; line-height: 1.7; margin: 0 0 12px; }
+.tag-picker-toolbar { display:flex; align-items:center; gap:16px; }
+.tag-picker-toolbar.is-editing { margin-bottom:12px; }
+.tag-picker-toolbar .tag-selection-count { margin:0; }
+.tag-edit-button { flex-shrink:0; margin-left:auto; font-size:13px; padding:6px 12px; }
+.selected-tag-summary { display:flex; flex:1; min-width:0; flex-wrap:wrap; align-items:center; gap:8px; }
+.selected-tag-chip { display:inline-block; padding:5px 10px; border:1px solid #dce5d6; border-radius:3px; background:#edf3e5; color:#345b2c; font-size:14px; }
 .buyer-tag-group { margin-bottom: 15px; }
 .buyer-tag-group strong { display: block; font-size: 12px; margin-bottom: 8px; }
 .buyer-tag-options { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 10px; }

@@ -6,6 +6,6 @@
   <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">INSERT INTO users(username,password,name,phone,role) VALUES(#{username},#{password},#{name},#{phone},#{role})</insert>
   <update id="updateProfile">UPDATE users SET name=#{name},phone=#{phone} WHERE id=#{id}</update>
   <update id="updateEnabled">UPDATE users SET enabled=#{enabled} WHERE id=#{id}</update>
-  <select id="list" resultType="map">SELECT id,username,name,phone,role,enabled,created_at FROM users <where><if test="keyword != null and keyword != ''">username LIKE CONCAT('%',#{keyword},'%') OR name LIKE CONCAT('%',#{keyword},'%')</if></where> ORDER BY id DESC</select>
+  <select id="list" resultType="map">SELECT id,username,name,phone,role,enabled,created_at,(SELECT avatar FROM marketplace_profiles WHERE user_id=users.id) avatar FROM users <where><if test="keyword != null and keyword != ''">username LIKE CONCAT('%',#{keyword},'%') OR name LIKE CONCAT('%',#{keyword},'%')</if></where> ORDER BY id DESC</select>
   <select id="count" resultType="long">SELECT COUNT(*) FROM users</select>
 </mapper>

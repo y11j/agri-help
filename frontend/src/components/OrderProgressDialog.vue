@@ -1,4 +1,6 @@
 <script setup>
+import InfoTip from './InfoTip.vue';
+import ProductIdentity from './ProductIdentity.vue';
 import { computed } from 'vue';
 
 const props = defineProps({ progress: Object, busy: Boolean, applicationName: Function });
@@ -38,7 +40,7 @@ const rows = computed(() => {
 <template>
   <div class="order-progress-dialog">
     <div class="order-timeline-summary">
-      <div><h3>{{ order.product_name }}</h3><p>订单 #{{ order.id }} · {{ order.quantity }} {{ order.unit }}</p></div>
+      <div><ProductIdentity :product="order" show-number/><p>订单 #{{ order.id }} · {{ order.quantity }} {{ order.unit }}</p></div>
       <span class="status-pill" :data-state="state(order.status)">{{ applicationName(order.status) }}</span>
     </div>
     <p v-if="progress.legacy_history" class="order-history-notice">此订单部分操作发生在进度记录启用前，缺失时间不作补填。</p>
@@ -57,7 +59,7 @@ const rows = computed(() => {
         </div>
       </li>
     </ol>
-    <div class="order-timeline-footer"><span>付款与发货进度由双方手动确认。</span><button type="button" class="text-btn" :disabled="busy" @click="$emit('refresh')">刷新进度</button></div>
+    <div class="order-timeline-footer"><InfoTip label="进度说明" text="付款与发货进度由双方手动确认。"/><button type="button" class="text-btn" :disabled="busy" @click="$emit('refresh')">刷新进度</button></div>
   </div>
 </template>
 

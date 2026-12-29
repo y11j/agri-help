@@ -25,12 +25,15 @@
    AND <choose><when test="recommendationIds.size() > 0">p.id IN <foreach collection="recommendationIds" item="pid" open="(" separator="," close=")">#{pid}</foreach></when><otherwise>1=0</otherwise></choose>
  </if>
  </where></sql>
-  <select id="findById" resultType="map">SELECT p.*,c.name category_name,c.enabled category_enabled,u.name owner_name,u.username owner_username,u.enabled owner_enabled FROM products p JOIN categories c ON c.id=p.category_id JOIN users u ON u.id=p.owner_id WHERE p.id=#{id}</select>
+  <select id="findById" resultType="map">SELECT p.*,c.name category_name,c.enabled category_enabled,u.name owner_name,u.username owner_username,u.enabled owner_enabled,(SELECT avatar FROM marketplace_profiles WHERE user_id=u.id) owner_avatar FROM products p JOIN categories c ON c.id=p.category_id JOIN users u ON u.id=p.owner_id WHERE p.id=#{id}</select>
   <select id="lock" resultType="map">SELECT * FROM products WHERE id=#{id} FOR UPDATE</select>
   <select id="list" resultType="map">
     SELECT p.*,c.name category_name,u.name owner_name,u.username owner_username,
     <choose><when test="publicOnly != true">
-      (SELECT r.comment FROM reviews r WHERE r.product_id=p.id ORDER BY r.id DESC LIMIT 1) latest_review_comment,
+      (SELECT history.comment FROM (
+        SELECT product_id,comment COLLATE utf8mb4_unicode_ci comment,created_at FROM reviews
+        UNION ALL SELECT target_id product_id,reason COLLATE utf8mb4_unicode_ci comment,finished_at created_at FROM ai_review_jobs WHERE kind='PRODUCT' AND state IN ('APPROVED','REJECTED')
+      ) history WHERE history.product_id=p.id ORDER BY history.created_at DESC LIMIT 1) latest_review_comment,
       (SELECT COUNT(*) FROM applications a WHERE a.product_id=p.id AND a.status IN ('PENDING','ACCEPTED','WAITING_PAYMENT','WAITING_SHIPMENT','WAITING_RECEIPT')) active_applications,
     </when><otherwise>NULL latest_review_comment,NULL active_applications,</otherwise></choose>
     <choose>
@@ -41,6 +44,7 @@
     FROM products p JOIN categories c ON c.id=p.category_id JOIN users u ON u.id=p.owner_id
     <include refid="filters"/>
     ORDER BY
+    <if test="scope == 'admin'">CASE WHEN p.status='PENDING' THEN 0 ELSE 1 END ASC,</if>
     <choose>
       <when test="sort == 'price_asc'">p.price ASC,</when>
       <when test="sort == 'price_desc'">p.price DESC,</when>

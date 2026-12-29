@@ -49,7 +49,7 @@ public class ProductController {
 
     public record BatchReview(@NotEmpty @Size(max = 100) List<@NotNull @Positive Long> ids,
                               @NotBlank @Pattern(regexp = "APPROVED|REJECTED") String result,
-                              @NotBlank @Size(max = 500) String comment) {}
+                              @Size(max = 500) String comment) {}
 
     @PostMapping("/products/batch-review")
     public Object batchReview(@Valid @RequestBody BatchReview input, HttpServletRequest r) {

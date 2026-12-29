@@ -18,15 +18,17 @@ public class MarketplaceService {
     private final ProductService products;
     private final MarketplaceProfiles profiles;
     private final MarketplaceInbox inbox;
+    private final AiReviewService ai;
     private final org.springframework.context.ApplicationEventPublisher events;
 
     public MarketplaceService(JdbcTemplate db, UserService users, ProductService products,
-                              MarketplaceProfiles profiles, MarketplaceInbox inbox, org.springframework.context.ApplicationEventPublisher events) {
+                              MarketplaceProfiles profiles, MarketplaceInbox inbox, org.springframework.context.ApplicationEventPublisher events, AiReviewService ai) {
         this.db = db;
         this.users = users;
         this.products = products;
         this.profiles = profiles;
         this.inbox = inbox;
+        this.ai = ai;
         this.events = events;
     }
 
@@ -47,22 +49,41 @@ public class MarketplaceService {
         Map<String, Object> result = params("id", farmerId, "name", user.get("name"), "username", user.get("username"));
         result.putAll(profiles.get(farmerId));
         result.put("posts", db.queryForList("""
-                SELECT id,body,created_at FROM marketplace_posts WHERE farmer_id=? ORDER BY id DESC LIMIT 50
-                """, farmerId));
+                SELECT id,body,images,created_at FROM marketplace_posts WHERE farmer_id=? ORDER BY id DESC LIMIT 50
+                """, farmerId).stream().map(post->{
+                    String images=Objects.toString(post.get("images"),"");
+                    post.put("images",images.isBlank()?List.of():List.of(images.split(",")));
+                    return post;
+                }).toList());
         return result;
     }
 
-    public void post(Map<String, Object> actor, String authorBody) {
+    public void post(Map<String, Object> actor, Map<String,Object> input) {
         role(actor, "FARMER");
-        db.update("INSERT INTO marketplace_posts(farmer_id,body) VALUES (?,?)",
-                id(actor, "id"), text(params("正文", authorBody), "正文", 1500));
+        String body=Objects.toString(input.get("body"),"").trim();
+        check(body.length()<=1500,"动态正文不能超过1500字");
+        Object raw=input.getOrDefault("images",List.of());
+        check(raw instanceof List<?>,"图片列表格式不正确");
+        List<?> images=(List<?>)raw;
+        check(images.size()<=9,"每条动态最多9张图片");
+        List<String> paths=new ArrayList<>();
+        for(Object image:images){
+            check(image instanceof String,"图片地址格式不正确");
+            String path=(String)image;
+            check(path.matches("/uploads/[a-f0-9-]+\\.(png|jpg)"),"请上传有效图片");
+            check(java.nio.file.Files.isRegularFile(java.nio.file.Path.of(path.substring(1))),"图片不存在，请重新上传");
+            if(!paths.contains(path))paths.add(path);
+        }
+        check(!body.isBlank()||!paths.isEmpty(),"请填写动态内容或上传图片");
+        db.update("INSERT INTO marketplace_posts(farmer_id,body,images) VALUES (?,?,?)",
+                id(actor, "id"), body,String.join(",",paths));
     }
 
     public List<Map<String, Object>> demands(Map<String, Object> actor, String scope, long before, String keyword) {
         check(keyword.length() <= 100, "搜索词不能超过100字");
         String select = """
                 SELECT d.id,d.buyer_id,d.category_id,d.name,d.quantity,d.unit,d.deadline,d.description,d.status,d.delivery_region,d.updated_at,d.closed_at,
-                       d.created_at,u.username,u.name buyer_name,c.name category_name,%s review_comment FROM marketplace_demands d
+                       d.created_at,u.username,u.name buyer_name,(SELECT avatar FROM marketplace_profiles WHERE user_id=u.id) buyer_avatar,c.name category_name,%s review_comment FROM marketplace_demands d
                 JOIN users u ON u.id=d.buyer_id JOIN categories c ON c.id=d.category_id
                 WHERE d.id<? AND (?='' OR LOCATE(?,d.name)>0 OR LOCATE(?,d.description)>0)
                 """;
@@ -86,7 +107,7 @@ public class MarketplaceService {
 
     public Map<String, Object> demandDetail(Map<String, Object> actor, long demandId) {
         Map<String, Object> demand = db.queryForList("""
-                SELECT d.*,u.username,u.name buyer_name,c.name category_name,
+                SELECT d.*,u.username,u.name buyer_name,(SELECT avatar FROM marketplace_profiles WHERE user_id=u.id) buyer_avatar,c.name category_name,
                        CASE WHEN d.status='APPROVED' AND d.deadline>=CURRENT_DATE AND u.enabled=1 AND c.enabled=1
                             THEN 1 ELSE 0 END publicly_visible
                 FROM marketplace_demands d JOIN users u ON u.id=d.buyer_id
@@ -122,6 +143,7 @@ public class MarketplaceService {
             UPDATE marketplace_demands SET name=?,category_id=?,quantity=?,unit=?,deadline=?,description=?,delivery_region=?,
                 status='PENDING',review_comment='',updated_at=CURRENT_TIMESTAMP WHERE id=?
             """,values.get("name"),values.get("category_id"),values.get("quantity"),values.get("unit"),values.get("deadline"),values.get("description"),values.get("delivery_region"),demandId);
+        ai.enqueue("DEMAND",demandId);
         inbox.sendToAdmins("DEMAND",demandId,"采购需求修改待审核："+values.get("name"));
     }
 
@@ -140,9 +162,10 @@ public class MarketplaceService {
         long farmer = actor.get("role").equals("FARMER") ? uid : peer;
         check(name.length() <= 100, "商品名称过长");
         return db.queryForList("""
-                SELECT p.id,p.name FROM products p JOIN categories c ON c.id=p.category_id
+                SELECT p.id,p.name,p.image,p.origin,p.price,p.unit,p.quantity,p.supply_start,p.supply_date,p.created_at,u.name owner_name,p.owner_id
+                FROM products p JOIN categories c ON c.id=p.category_id JOIN users u ON u.id=p.owner_id
                 WHERE p.owner_id=? AND p.status='APPROVED' AND p.supply_date>=CURRENT_DATE
-                AND c.enabled=1 AND (?='' OR LOCATE(?,p.name)>0) ORDER BY p.id DESC LIMIT 50
+                AND p.quantity>0 AND u.enabled=1 AND c.enabled=1 AND (?='' OR LOCATE(?,p.name)>0) ORDER BY p.id DESC LIMIT 50
                 """, farmer, name.trim(), name.trim());
     }
 
@@ -162,6 +185,7 @@ public class MarketplaceService {
             return statement;
         }, key);
         long demandId = Objects.requireNonNull(key.getKey()).longValue();
+        ai.enqueue("DEMAND",demandId);
         inbox.sendToAdmins("DEMAND", demandId, "待审核采购需求：" + name);
         return demandId;
     }
@@ -171,7 +195,7 @@ public class MarketplaceService {
         role(actor, "ADMIN");
         String result = text(input, "result", 20);
         check(List.of("APPROVED", "REJECTED").contains(result), "审核结果无效");
-        String comment = text(input, "comment", 500);
+        String comment = reviewComment(input, result);
         int updated = db.update("""
                 UPDATE marketplace_demands SET status=?,review_comment=? WHERE id=? AND status='PENDING'
                 """, result, comment, demandId);
@@ -184,10 +208,11 @@ public class MarketplaceService {
     public List<Map<String, Object>> conversations(Map<String, Object> actor) {
         long uid = chatUser(actor);
         return db.queryForList("""
-                SELECT u.id,u.name,u.username,MAX(m.id) last_message
+                SELECT u.id,u.name,u.username,profile.avatar,MAX(m.id) last_message
                 FROM marketplace_messages m JOIN users u ON u.id=CASE WHEN m.sender_id=? THEN m.recipient_id ELSE m.sender_id END
+                LEFT JOIN marketplace_profiles profile ON profile.user_id=u.id
                 WHERE (m.sender_id=? OR m.recipient_id=?) AND u.enabled=1
-                GROUP BY u.id,u.name,u.username ORDER BY last_message DESC
+                GROUP BY u.id,u.name,u.username,profile.avatar ORDER BY last_message DESC
                 """, uid, uid, uid);
     }
 
@@ -195,11 +220,11 @@ public class MarketplaceService {
         long uid = chatUser(actor);
         chatPeer(actor, peer);
         return db.queryForList("""
-                SELECT recent.*,p.name product_name FROM (
+                SELECT recent.*,p.name product_name,p.image product_image,p.origin product_origin,p.price,p.unit,p.owner_id,f.name owner_name FROM (
                   SELECT id,sender_id,recipient_id,body,product_id,created_at FROM marketplace_messages
                   WHERE id<? AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))
                   ORDER BY id DESC LIMIT 50
-                ) recent LEFT JOIN products p ON p.id=recent.product_id ORDER BY recent.id
+                ) recent LEFT JOIN products p ON p.id=recent.product_id LEFT JOIN users f ON f.id=p.owner_id ORDER BY recent.id
                 """, before, uid, peer, peer, uid);
     }
 
@@ -223,7 +248,7 @@ public class MarketplaceService {
             return statement;
         },key);
         inbox.send(peer, "CHAT", uid, actor.get("name") + " 发来一条私聊消息");
-        Map<String,Object> saved=db.queryForMap("SELECT m.*,p.name product_name FROM marketplace_messages m LEFT JOIN products p ON p.id=m.product_id WHERE m.id=?",Objects.requireNonNull(key.getKey()).longValue());
+        Map<String,Object> saved=db.queryForMap("SELECT m.*,p.name product_name,p.image product_image,p.origin product_origin,p.price,p.unit,p.owner_id,f.name owner_name FROM marketplace_messages m LEFT JOIN products p ON p.id=m.product_id LEFT JOIN users f ON f.id=p.owner_id WHERE m.id=?",Objects.requireNonNull(key.getKey()).longValue());
         events.publishEvent(new cn.agri.web.ChatMessageEvent(saved));
         return saved;
     }
@@ -232,7 +257,7 @@ public class MarketplaceService {
         long uid=chatUser(actor);
         check(after>=0,"消息游标无效");
         return db.queryForList("""
-            SELECT m.*,p.name product_name FROM marketplace_messages m LEFT JOIN products p ON p.id=m.product_id
+            SELECT m.*,p.name product_name,p.image product_image,p.origin product_origin,p.price,p.unit,p.owner_id,f.name owner_name FROM marketplace_messages m LEFT JOIN products p ON p.id=m.product_id LEFT JOIN users f ON f.id=p.owner_id
             JOIN users sender ON sender.id=m.sender_id JOIN users recipient ON recipient.id=m.recipient_id
             WHERE m.id>? AND (m.sender_id=? OR m.recipient_id=?) AND sender.enabled=1 AND recipient.enabled=1
             ORDER BY m.id LIMIT 200

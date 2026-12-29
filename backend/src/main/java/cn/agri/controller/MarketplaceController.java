@@ -40,8 +40,8 @@ public class MarketplaceController {
     }
 
     @PostMapping("/farmers/posts")
-    public void post(@RequestBody Map<String, String> input, HttpServletRequest request) {
-        market.post(session.require(request), input.get("body"));
+    public void post(@RequestBody Map<String, Object> input, HttpServletRequest request) {
+        market.post(session.require(request), input);
     }
 
     @GetMapping("/demands")

@@ -24,7 +24,7 @@ const samplePhoto = computed(() => {
     </button>
     <div v-if="listView" class="supply-row-main">
       <h3><button class="title-button" @click="$emit('detail', p)">{{ p.name }}</button></h3>
-      <div class="supply-row-meta"><span class="supply-badge">供给</span><span>{{ p.origin }}</span><span>余量 {{ p.quantity }} {{ p.unit }}</span></div>
+      <div class="supply-row-meta"><span>{{ p.origin }}</span><span>余量 {{ p.quantity }} {{ p.unit }}</span></div>
       <div class="product-supply-period"><span>供应 {{ p.supply_start }} 至 {{ p.supply_date }}</span><ExpiryBadge :end="p.supply_date" :start="p.supply_start" :status="p.status"/></div>
       <p class="supply-description">{{ p.reason || '暂无供给说明' }}</p>
       <p v-if="manageable && p.status==='REJECTED'" class="product-review-feedback"><strong>审核未通过：</strong>{{ p.latest_review_comment || '请打开详情查看审核意见' }}</p>
@@ -47,6 +47,7 @@ const samplePhoto = computed(() => {
     <div v-else-if="masonry" class="masonry-card-body">
       <h3><button class="title-button" @click="$emit('detail', p)">{{ p.name }}</button></h3>
       <p class="masonry-origin" :title="p.origin">{{ p.origin }}</p>
+      <button v-if="p.owner_name || p.owner_username" type="button" class="text-btn identity-publisher" @click="$emit('farmer',p.owner_id)">{{ p.owner_name || p.owner_username }}</button>
       <ExpiryBadge :end="p.supply_date" :start="p.supply_start" :status="p.status"/>
       <div class="masonry-card-footer"><strong>¥{{ money(p.price) }}<small>/{{ p.unit }}</small></strong><span>余 {{ p.quantity }}{{ p.unit }}</span></div>
     </div>
@@ -59,7 +60,7 @@ const samplePhoto = computed(() => {
       </div>
       <div class="deadline">供应期 {{ p.supply_start }} 至 {{ p.supply_date }}</div>
       <ExpiryBadge :end="p.supply_date" :start="p.supply_start" :status="p.status"/>
-      <button v-if="p.owner_username" class="text-btn product-publisher" @click="$emit('farmer',p.owner_id)">@{{ p.owner_username }}</button>
+      <button v-if="p.owner_username" class="text-btn product-publisher" @click="$emit('farmer',p.owner_id)">{{ p.owner_name || p.owner_username }}</button>
     </div>
   </article>
 </template>

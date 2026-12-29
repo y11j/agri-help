@@ -33,6 +33,13 @@ public final class Rules {
         return s;
     }
 
+    public static String reviewComment(Map<String, Object> input, String result) {
+        String comment = Objects.toString(input.get("comment"), "").trim();
+        check(comment.length() <= 500, "审核意见不能超过500字");
+        check(!"REJECTED".equals(result) || !comment.isEmpty(), "请填写驳回原因");
+        return comment;
+    }
+
     public static BigDecimal number(Map<String, Object> m, String key, boolean zero) {
         try {
             BigDecimal n = new BigDecimal(text(m, key, 20));

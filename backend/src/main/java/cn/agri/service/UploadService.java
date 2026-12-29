@@ -14,6 +14,15 @@ import static cn.agri.common.Rules.*;
 public class UploadService {
     public String save(Map<String, Object> actor, MultipartFile file) throws IOException {
         role(actor, "FARMER");
+        return store(file);
+    }
+
+    public String saveAvatar(Map<String, Object> actor, MultipartFile file) throws IOException {
+        allowed(actor != null && List.of("ADMIN", "FARMER", "BUYER").contains(actor.get("role")));
+        return store(file);
+    }
+
+    private String store(MultipartFile file) throws IOException {
         check(file.getSize() <= 3 * 1024 * 1024, "图片不能超过3MB");
         byte[] bytes = file.getBytes();
         String ext = null;

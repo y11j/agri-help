@@ -18,16 +18,133 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest @AutoConfigureMockMvc @Transactional
 class WorkflowTest {
  @Autowired cn.agri.service.RecommendationService recommendations;
+ @Autowired org.mybatis.spring.SqlSessionTemplate sqlSession;
  @Autowired org.springframework.jdbc.core.JdbcTemplate db;
  @Autowired MockMvc mvc;@Autowired ObjectMapper json;@Autowired UserMapper users;@Autowired ProductMapper products;@Autowired ConnectionMapper applications;
  Map<String,Object> farmer,buyer,admin,other;MockHttpSession fs,bs,as,os;
  Map<String,Object> account(String role)throws Exception{Map<String,Object> m=params("username","t"+UUID.randomUUID().toString().replace("-","").substring(0,16),"password",Passwords.hash("Demo123456"),"name","测试"+role,"phone","13800138000","role",role);users.insert(m);return m;}
  MockHttpSession login(Map<String,Object> u)throws Exception{return (MockHttpSession)mvc.perform(post("/api/auth/login").contentType("application/json").content(json.writeValueAsString(params("username",u.get("username"),"password","Demo123456")))).andExpect(status().isOk()).andReturn().getRequest().getSession();}
  @BeforeEach void setup()throws Exception{farmer=account("FARMER");buyer=account("BUYER");admin=account("ADMIN");other=account("FARMER");fs=login(farmer);bs=login(buyer);as=login(admin);os=login(other);}
+ @Test void shareableSearchDistinguishesSameNameProducts()throws Exception{
+  Map<String,Object> first=product();first.put("name","土豆");first.put("origin","青海西宁");long one=create(first);review(one,"APPROVED");
+  Map<String,Object> second=product();second.put("name","土豆");second.put("origin","青海海东");second.put("price",4);long two=create(second);review(two,"APPROVED");
+  Map<String,Object> outsider=product();outsider.put("name","土豆");
+  long outsiderId=((Number)json.readValue(mvc.perform(post("/api/products").session(os).contentType("application/json").content(json.writeValueAsString(outsider))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),Map.class).get("id")).longValue();review(outsiderId,"APPROVED");
+  String endpoint="/api/chats/"+farmer.get("id")+"/products";
+  mvc.perform(get(endpoint).session(bs).param("name","土豆")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
+   .andExpect(jsonPath("$[0].id").value(two)).andExpect(jsonPath("$[0].origin").value("青海海东"))
+   .andExpect(jsonPath("$[0].image").value("/demo/fruit.svg")).andExpect(jsonPath("$[1].id").value(one));
+  mvc.perform(get(endpoint).session(bs).param("name"," 土豆 ")).andExpect(jsonPath("$.length()").value(2));
+  mvc.perform(get(endpoint).session(bs).param("name","不存在")).andExpect(jsonPath("$.length()").value(0));
+  mvc.perform(post("/api/chats/"+farmer.get("id")).session(bs).contentType("application/json").content(json.writeValueAsString(params("body","","product_id",two))))
+   .andExpect(status().isOk()).andExpect(jsonPath("$.product_origin").value("青海海东")).andExpect(jsonPath("$.product_image").value("/demo/fruit.svg"));
+  mvc.perform(get("/api/chats/"+farmer.get("id")).session(bs)).andExpect(jsonPath("$[0].product_id").value(two)).andExpect(jsonPath("$[0].price").value(4));
+ }
+ @Test void orderIdentityRemainsStableAfterProductChanges()throws Exception{
+  Map<String,Object> p=product();long pid=create(p);review(pid,"APPROVED");
+  long aid=((Number)json.readValue(mvc.perform(post("/api/products/"+pid+"/applications").session(bs).contentType("application/json")
+    .content(json.writeValueAsString(params("quantity",10,"note","快照测试","phone","13800138000"))))
+    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),Map.class).get("id")).longValue();
+  db.update("UPDATE products SET name='修改后的名称',price=99,unit='箱',origin='修改后的产地',image='/demo/grain.svg' WHERE id=?",pid);
+  db.update("UPDATE users SET name='改名农户' WHERE id=?",farmer.get("id"));
+  db.update("UPDATE users SET name='改名采购方' WHERE id=?",buyer.get("id"));
+  var saved=applications.findById(params("id",aid));
+  assertEquals(p.get("name"),saved.get("product_name"));assertEquals("斤",saved.get("unit"));
+  assertEquals(0,new java.math.BigDecimal("2.5").compareTo((java.math.BigDecimal)saved.get("unit_price")));
+  assertEquals("湖南长沙",saved.get("product_origin"));assertEquals("/demo/fruit.svg",saved.get("product_image"));
+  assertEquals("测试FARMER",saved.get("farmer_name"));assertEquals("测试BUYER",saved.get("buyer_name"));
+  assertEquals(10,((Number)saved.get("quantity")).intValue());assertEquals(1,((Number)saved.get("snapshot_version")).intValue());
+  mvc.perform(get("/api/applications").session(bs)).andExpect(jsonPath("$[0].product_name").value(p.get("name")))
+   .andExpect(jsonPath("$[0].product_image").value("/demo/fruit.svg"));
+  db.update("UPDATE applications SET snapshot_version=0,snapshot_name=NULL,snapshot_image=NULL,snapshot_origin=NULL,snapshot_unit=NULL,snapshot_price=NULL,snapshot_farmer=NULL,snapshot_buyer=NULL WHERE id=?",aid);
+  sqlSession.clearCache();
+  var legacy=applications.findById(params("id",aid));assertEquals("修改后的名称",legacy.get("product_name"));assertEquals(0,((Number)legacy.get("snapshot_version")).intValue());
+ }
+ @Test void farmPostImagesPersistAndValidate()throws Exception{
+  var bytes=new java.io.ByteArrayOutputStream();
+  javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2,2,java.awt.image.BufferedImage.TYPE_INT_RGB),"png",bytes);
+  var file=new org.springframework.mock.web.MockMultipartFile("file","farm.png","image/png",bytes.toByteArray());
+  String url=json.readValue(mvc.perform(multipart("/api/uploads").file(file).session(fs)).andExpect(status().isOk())
+    .andReturn().getResponse().getContentAsString(),Map.class).get("url").toString();
+  try{
+   String content=json.writeValueAsString(params("body","采收记录","images",List.of(url)));
+   mvc.perform(post("/api/farmers/posts").session(bs).contentType("application/json").content(content)).andExpect(status().isForbidden());
+   mvc.perform(post("/api/farmers/posts").session(fs).contentType("application/json").content(content)).andExpect(status().isOk());
+   mvc.perform(get("/api/farmers/"+farmer.get("id"))).andExpect(jsonPath("$.posts[0].body").value("采收记录"))
+    .andExpect(jsonPath("$.posts[0].images[0]").value(url));
+   mvc.perform(post("/api/farmers/posts").session(fs).contentType("application/json")
+    .content(json.writeValueAsString(params("body","","images",List.of(url))))).andExpect(status().isOk());
+   mvc.perform(post("/api/farmers/posts").session(fs).contentType("application/json").content("{\"body\":\"\"}")).andExpect(status().isBadRequest());
+   for(Object invalid:List.of(List.of("https://example.com/a.png"),List.of("/uploads/"+UUID.randomUUID()+".png"),Collections.nCopies(10,url),"bad")){
+    mvc.perform(post("/api/farmers/posts").session(fs).contentType("application/json")
+     .content(json.writeValueAsString(params("body","测试","images",invalid)))).andExpect(status().isBadRequest());
+   }
+   mvc.perform(post("/api/farmers/posts").session(fs).contentType("application/json").content("{\"body\":\"纯文字动态\"}")).andExpect(status().isOk());
+   mvc.perform(get("/api/farmers/"+farmer.get("id"))).andExpect(jsonPath("$.posts[0].images.length()").value(0));
+  }finally{java.nio.file.Files.deleteIfExists(java.nio.file.Path.of(url.substring(1)));}
+ }
  Map<String,Object> product(){return params("name","测试农产品"+UUID.randomUUID().toString().substring(0,8),"category_id",1,"origin","湖南长沙","quantity",100,"price",2.5,"unit","斤","supply_start",LocalDate.now().toString(),"supply_date",LocalDate.now().plusDays(10).toString(),"image","/demo/fruit.svg","reason","集中上市，寻找渠道","phone","13800138000");}
  long create(Map<String,Object> p)throws Exception{return ((Number)json.readValue(mvc.perform(post("/api/products").session(fs).contentType("application/json").content(json.writeValueAsString(p))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),Map.class).get("id")).longValue();}
  void review(long pid,String result)throws Exception{mvc.perform(post("/api/products/"+pid+"/review").session(as).contentType("application/json").content(json.writeValueAsString(params("result",result,"comment","测试审核意见")))).andExpect(status().isOk());}
  void transition(long aid,MockHttpSession session,String status,int expected)throws Exception{mvc.perform(post("/api/applications/"+aid+"/status").session(session).contentType("application/json").content(json.writeValueAsString(params("status",status)))).andExpect(status().is(expected));}
+ @Test void avatarUploadPersistsForAllRolesAndAppearsInPublicProfilesAndChats()throws Exception{
+  byte[] png=Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=");
+  List<String> uploaded=new ArrayList<>();
+  try {
+   mvc.perform(get("/api/auth/me").session(bs)).andExpect(jsonPath("$.avatar").value(""));
+   for(MockHttpSession session:List.of(fs,bs,as)) {
+    var file=new org.springframework.mock.web.MockMultipartFile("file","avatar.png","image/png",png);
+    var response=mvc.perform(multipart("/api/profile/avatar").file(file).session(session))
+     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    Map<String,Object> updated=json.readValue(response,Map.class);
+    String url=updated.get("avatar").toString();uploaded.add(url);
+    assertTrue(url.matches("/uploads/[a-f0-9-]+\\.png"));
+    mvc.perform(get(url)).andExpect(status().isOk());
+    mvc.perform(get("/api/auth/me").session(session)).andExpect(jsonPath("$.avatar").value(url));
+    mvc.perform(put("/api/profile").session(session).contentType("application/json")
+     .content(json.writeValueAsString(params("name",updated.get("name"),"phone",updated.get("phone")))))
+     .andExpect(status().isOk()).andExpect(jsonPath("$.avatar").value(url));
+   }
+   mvc.perform(get("/api/farmers/"+farmer.get("id"))).andExpect(jsonPath("$.avatar").value(uploaded.get(0)));
+   mvc.perform(post("/api/chats/"+buyer.get("id")).session(fs).contentType("application/json").content("{\"body\":\"头像测试\"}"))
+    .andExpect(status().isOk());
+   mvc.perform(get("/api/chats").session(bs)).andExpect(jsonPath("$[0].avatar").value(uploaded.get(0)));
+   mvc.perform(get("/api/admin/users").session(as).param("keyword",buyer.get("username").toString()))
+    .andExpect(jsonPath("$[0].avatar").value(uploaded.get(1)));
+   mvc.perform(multipart("/api/uploads").file(new org.springframework.mock.web.MockMultipartFile("file","avatar.png","image/png",png)).session(bs))
+    .andExpect(status().isForbidden());
+  } finally { for(String url:uploaded)java.nio.file.Files.deleteIfExists(java.nio.file.Path.of(url.substring(1))); }
+ }
+ @Test void avatarUploadRequiresLoginAndRejectsInvalidFiles()throws Exception{
+  var bad=new org.springframework.mock.web.MockMultipartFile("file","fake.png","image/png","not an image".getBytes());
+  mvc.perform(multipart("/api/profile/avatar").file(bad)).andExpect(status().isUnauthorized());
+  mvc.perform(multipart("/api/profile/avatar").file(bad).session(bs)).andExpect(status().isBadRequest());
+  mvc.perform(multipart("/api/profile/avatar").file(new org.springframework.mock.web.MockMultipartFile("file","large.png","image/png",new byte[3*1024*1024+1])).session(as))
+   .andExpect(status().isBadRequest());
+  mvc.perform(get("/api/auth/me").session(bs)).andExpect(jsonPath("$.avatar").value(""));
+ }
+ @Test void reviewQueuePrioritizesPendingBeforePagination()throws Exception{
+  String name="审核排序"+UUID.randomUUID();
+  List<Long> pending=new ArrayList<>();
+  for(int i=0;i<10;i++){
+   Map<String,Object> p=product();p.put("name",name);pending.add(create(p));
+  }
+  Map<String,Object> p=product();p.put("name",name);long approved=create(p);review(approved,"APPROVED");
+  mvc.perform(get("/api/products").session(as).param("scope","admin").param("name",name))
+   .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(11))
+   .andExpect(jsonPath("$.items.length()").value(9))
+   .andExpect(jsonPath("$.items[0].id").value(pending.get(9)))
+   .andExpect(jsonPath("$.items[8].status").value("PENDING"));
+  mvc.perform(get("/api/products").session(as).param("scope","admin").param("name",name).param("page","2"))
+   .andExpect(jsonPath("$.items[0].status").value("PENDING"))
+   .andExpect(jsonPath("$.items[1].id").value(approved));
+  review(pending.get(9),"APPROVED");
+  mvc.perform(get("/api/products").session(as).param("scope","admin").param("name",name))
+   .andExpect(jsonPath("$.items[0].id").value(pending.get(8)))
+   .andExpect(jsonPath("$.items[8].status").value("PENDING"));
+  mvc.perform(get("/api/products").param("name",name).param("sort","newest"))
+   .andExpect(jsonPath("$.total").value(2)).andExpect(jsonPath("$.items[0].id").value(approved));
+ }
  @Test void completeWorkflowAndPermissions()throws Exception{
   mvc.perform(get("/api/admin/stats")).andExpect(status().isUnauthorized());mvc.perform(get("/api/admin/stats").session(bs)).andExpect(status().isForbidden());
   Map<String,Object> p=product();p.put("quantity",-1);mvc.perform(post("/api/products").session(fs).contentType("application/json").content(json.writeValueAsString(p))).andExpect(status().isBadRequest());p.put("quantity",100);long pid=create(p);
@@ -181,6 +298,44 @@ class WorkflowTest {
   mvc.perform(post("/api/products/batch-review").session(session).contentType("application/json")
     .content(json.writeValueAsString(params("ids",ids,"result",result,"comment",comment)))).andExpect(status().is(expected));
  }
+ @Test void allReviewEndpointsAllowEmptyApprovalButRequireRejectionReason() throws Exception {
+  for (String kind : List.of("product", "batch", "demand")) {
+   long rejected = kind.equals("demand") ? createDemand(demandInput()) : create(product());
+   String endpoint = kind.equals("demand") ? "/api/demands/"+rejected+"/review" : kind.equals("batch") ? "/api/products/batch-review" : "/api/products/"+rejected+"/review";
+   for (int variant=0;variant<4;variant++) {
+    var input=params("result","REJECTED");
+    if(kind.equals("batch"))input.put("ids",List.of(rejected));
+    if(variant>0)input.put("comment",variant==1?null:variant==2?"":"  ");
+    mvc.perform(post(endpoint).session(as).contentType("application/json").content(json.writeValueAsString(input))).andExpect(status().isBadRequest());
+   }
+   var rejection=params("result","REJECTED","comment","  请补全资料  ");
+   if(kind.equals("batch"))rejection.put("ids",List.of(rejected));
+   mvc.perform(post(endpoint).session(as).contentType("application/json").content(json.writeValueAsString(rejection))).andExpect(status().isOk());
+   if(kind.equals("demand"))assertEquals("请补全资料",db.queryForObject("SELECT review_comment FROM marketplace_demands WHERE id=?",String.class,rejected));
+   else mvc.perform(get("/api/products/"+rejected).session(as)).andExpect(jsonPath("$.reviews[0].comment").value("请补全资料"));
+   for(int variant=0;variant<4;variant++) {
+    long approved=kind.equals("demand")?createDemand(demandInput()):create(product());
+    String approvalEndpoint=kind.equals("demand")?"/api/demands/"+approved+"/review":kind.equals("batch")?"/api/products/batch-review":"/api/products/"+approved+"/review";
+    var input=params("result","APPROVED");
+    if(kind.equals("batch"))input.put("ids",List.of(approved));
+    if(variant>0)input.put("comment",variant==1?null:variant==2?"":"  ");
+    mvc.perform(post(approvalEndpoint).session(as).contentType("application/json").content(json.writeValueAsString(input))).andExpect(status().isOk());
+    if(kind.equals("demand"))assertEquals("",db.queryForObject("SELECT review_comment FROM marketplace_demands WHERE id=?",String.class,approved));
+    else mvc.perform(get("/api/products/"+approved).session(as)).andExpect(jsonPath("$.reviews[0].comment").value(""));
+   }
+  }
+ }
+ @Test void allReviewEndpointsRejectOverlongCommentsWithoutChangingStatus() throws Exception {
+  for(String kind:List.of("product","batch","demand")) {
+   long id=kind.equals("demand")?createDemand(demandInput()):create(product());
+   String endpoint=kind.equals("demand")?"/api/demands/"+id+"/review":kind.equals("batch")?"/api/products/batch-review":"/api/products/"+id+"/review";
+   for(String result:List.of("APPROVED","REJECTED")) {
+    var input=params("result",result,"comment","长".repeat(501));if(kind.equals("batch"))input.put("ids",List.of(id));
+    mvc.perform(post(endpoint).session(as).contentType("application/json").content(json.writeValueAsString(input))).andExpect(status().isBadRequest());
+   }
+   assertEquals("PENDING",db.queryForObject("SELECT status FROM "+(kind.equals("demand")?"marketplace_demands":"products")+" WHERE id=?",String.class,id));
+  }
+ }
  @Test void batchApprovalAndRejectionKeepIndividualHistory() throws Exception {
   long first=create(product()),second=create(product());
   mvc.perform(post("/api/products/batch-review").session(as).contentType("application/json")
@@ -205,7 +360,7 @@ class WorkflowTest {
   batchReview(List.of(first,second),"APPROVED","同意",bs,403);
   batchReview(List.of(),"APPROVED","同意",as,400);
   batchReview(List.of(first,first),"APPROVED","同意",as,400);
-  batchReview(List.of(first),"APPROVED","  ",as,400);
+  batchReview(List.of(first),"REJECTED","  ",as,400);
   batchReview(List.of(first),"SOLD","同意",as,400);
   batchReview(List.of(-1L),"APPROVED","同意",as,400);
   batchReview(java.util.stream.LongStream.rangeClosed(1,101).boxed().toList(),"APPROVED","同意",as,400);
@@ -263,6 +418,23 @@ class WorkflowTest {
   var cold=recommendations.rank(account("BUYER"),"recommended");assertTrue(cold.values().stream().allMatch(r->r.collaborative()==0));
   products.updateStatus(params("id",candidate,"status","WITHDRAWN"));
   assertFalse(recommendations.rank(buyer,"recommended").containsKey(candidate));
+ }
+ @Test void independentMarketTagsCombineWithNameSearchAndPriceSort() throws Exception {
+  String group="标签"+UUID.randomUUID();
+  var current=product();current.put("name",group+"草莓苹果橙西瓜葡萄桃枇杷");current.put("price",2);long fresh=create(current);review(fresh,"APPROVED");
+  var presale=product();presale.put("name",group+"苹果预售");presale.put("price",1);presale.put("supply_start",LocalDate.now().plusDays(2).toString());long future=create(presale);review(future,"APPROVED");
+  var originOnly=product();originOnly.put("name","别的商品");originOnly.put("origin",group);long otherId=create(originOnly);review(otherId,"APPROVED");
+  mvc.perform(get("/api/products").param("name",group)).andExpect(jsonPath("$.total").value(2));
+  mvc.perform(get("/api/products").param("name",group).param("selection","presale").param("sort","price_asc"))
+   .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].id").value(future));
+  mvc.perform(get("/api/products").param("name",group).param("available","yes"))
+   .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].id").value(fresh));
+  mvc.perform(get("/api/products").param("name",group).param("selection","seasonal").param("sort","price_desc"))
+   .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].id").value(fresh));
+  mvc.perform(get("/api/products").param("name",group).param("selection","popular")).andExpect(jsonPath("$.total").value(0));
+  mvc.perform(put("/api/favorites/"+fresh).session(bs)).andExpect(status().isOk());
+  mvc.perform(get("/api/products").param("name",group).param("selection","popular").param("sort","price_desc"))
+   .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].id").value(fresh));
  }
  @Test void seasonalAndPresaleRecommendationsRespectVisibilityAndColdStart() throws Exception {
   String group="时令"+UUID.randomUUID().toString().substring(0,8);

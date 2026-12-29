@@ -31,6 +31,9 @@ public class MarketplaceProfiles {
         this.catalog = catalog;
         new ResourceDatabasePopulator(new ClassPathResource("marketplace-schema.sql"))
                 .execute(Objects.requireNonNull(db.getDataSource()));
+        Integer avatarColumn = db.queryForObject("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='marketplace_profiles' AND COLUMN_NAME='avatar'", Integer.class);
+        if (avatarColumn != null && avatarColumn == 0)
+            db.execute("ALTER TABLE marketplace_profiles ADD COLUMN avatar VARCHAR(200) NOT NULL DEFAULT ''");
         // Additive migration for existing MySQL 5.7/8 installations.
         Map<String,String> demandColumns=Map.of("delivery_region","VARCHAR(120) NOT NULL DEFAULT ''",
             "updated_at","TIMESTAMP NULL DEFAULT NULL","closed_at","TIMESTAMP NULL DEFAULT NULL");
@@ -38,11 +41,26 @@ public class MarketplaceProfiles {
             Integer count=db.queryForObject("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='marketplace_demands' AND COLUMN_NAME=?",Integer.class,column);
             if(count!=null && count==0) db.execute("ALTER TABLE marketplace_demands ADD COLUMN "+column+" "+definition);
         });
+        Integer postImages=db.queryForObject("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='marketplace_posts' AND COLUMN_NAME='images'",Integer.class);
+        if(postImages!=null && postImages==0) db.execute("ALTER TABLE marketplace_posts ADD COLUMN images VARCHAR(2000) NOT NULL DEFAULT ''");
+        Map<String,String> snapshotColumns=Map.of(
+            "snapshot_name","VARCHAR(100) NULL", "snapshot_image","VARCHAR(200) NULL",
+            "snapshot_origin","VARCHAR(120) NULL", "snapshot_unit","VARCHAR(10) NULL",
+            "snapshot_price","DECIMAL(12,2) NULL", "snapshot_farmer","VARCHAR(60) NULL",
+            "snapshot_buyer","VARCHAR(60) NULL", "snapshot_version","INT NOT NULL DEFAULT 0");
+        snapshotColumns.forEach((column,definition)->{
+            Integer count=db.queryForObject("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='applications' AND COLUMN_NAME=?",Integer.class,column);
+            if(count!=null && count==0) db.execute("ALTER TABLE applications ADD COLUMN "+column+" "+definition);
+        });
     }
 
     public Map<String, Object> get(long userId) {
-        return db.queryForList("SELECT tags, city_code FROM marketplace_profiles WHERE user_id=?", userId)
-                .stream().findFirst().orElseGet(() -> params("tags", "", "city_code", ""));
+        return db.queryForList("SELECT tags, city_code, avatar FROM marketplace_profiles WHERE user_id=?", userId)
+                .stream().findFirst().orElseGet(() -> params("tags", "", "city_code", "", "avatar", ""));
+    }
+
+    public void avatar(long userId, String url) {
+        db.update("INSERT INTO marketplace_profiles(user_id,tags,city_code,avatar) VALUES (?,'','',?) ON DUPLICATE KEY UPDATE avatar=VALUES(avatar)", userId, url);
     }
 
     public void validateTags(String role, Map<String,Object> input) {

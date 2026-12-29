@@ -1,5 +1,6 @@
 <script setup>
 import { ref } from 'vue';
+import UserAvatar from './UserAvatar.vue';
 import HomeIcon from './HomeIcon.vue';
 defineProps({ user: Object, page: String, unread: Number, roles: Object });
 const emit = defineEmits(['navigate', 'farmer', 'login', 'logout']);
@@ -16,8 +17,7 @@ function choose(page) {
     <nav aria-label="主导航">
       <button :class="{ active: page === 'home' }" @click="choose('home')"><HomeIcon name="home"/>首页</button>
       <button :class="{ active: page === 'market' }" @click="choose('market')"><HomeIcon name="grid"/>供需大厅</button>
-      <button :class="{ active: page === 'demands' }" @click="choose('demands')"><HomeIcon name="basket"/>采购需求</button>
-      <button :class="{ active: page === 'chats' }" @click="choose('chats')"><HomeIcon name="chat"/>私聊</button>
+      <button v-if="user?.role !== 'ADMIN'" :class="{ active: page === 'chats' }" @click="choose('chats')"><HomeIcon name="chat"/>私聊</button>
       <button :class="{ active: page === 'inbox' }" @click="choose('inbox')"><HomeIcon name="mail"/>收件箱 <b v-if="unread" class="nav-unread">{{ unread }}</b></button>
       <p class="workspace-nav-label">工作台</p>
       <button v-if="!user || user.role === 'FARMER'" :class="{ active: page === 'mine' }" @click="choose('mine')"><HomeIcon name="leaf"/>我的发布</button>
@@ -37,7 +37,7 @@ function choose(page) {
     <div class="workspace-account">
       <button class="notification-button" type="button" aria-label="收件箱" @click="choose('inbox')"><span class="bell-icon" aria-hidden="true"></span><i v-if="unread"></i></button>
       <details v-if="user" ref="menu" class="account-menu">
-        <summary><span class="account-initial" aria-hidden="true"><HomeIcon name="user"/></span><span>{{ user.name }}</span></summary>
+        <summary><UserAvatar class="account-initial" :src="user.avatar"/><span>{{ user.name }}</span></summary>
         <div class="account-options">
           <small>{{ roles[user.role] }}</small>
           <button @click="choose('profile')">个人资料</button>

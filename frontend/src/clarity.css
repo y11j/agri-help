@@ -1,0 +1,61 @@
+/* Compact headings and direct actions replace repeated explanatory copy. */
+.workspace .chat-product-link.rich-product-link { display:block; max-width:360px; width:100%; padding:12px; }
+.workspace .chat-product-link.rich-product-link .identity-copy strong { font-size:14px; }
+.workspace .chat-product-link.rich-product-link .identity-copy .identity-meta { display:flex; font-size:12px; }
+.workspace .product-picker-toggle { display:inline-flex; align-items:center; gap:8px; }
+.workspace .chat-composer { position:relative; }
+.workspace .chat-product-picker { position:absolute; bottom:100%; left:12px; right:12px; z-index:10; display:flex; flex-direction:column; max-height:min(340px,45dvh); border:1px solid #dce5d4; background:#fffefa; padding:12px; margin:0 0 6px; border-radius:4px; box-shadow:0 6px 20px #234b3620; }
+.workspace .chat-product-picker > input { width:100%; margin:0 0 12px; }
+.workspace .chat-product-picker > p { font-size:13px; padding:12px 0; margin:0; color:#687565; }
+.workspace .chat-product-results { display:grid; gap:8px; min-height:0; max-height:260px; overflow:auto; }
+.workspace .chat-product-results > button { display:flex; align-items:center; gap:16px; width:100%; padding:12px; text-align:left; border-radius:3px; background:#f8faf5; }
+.workspace .chat-product-results .product-identity { flex:1; }
+.product-pick-action { flex-shrink:0; color:#315b38; font-size:13px; }
+.workspace .chat-selected-product { display:flex; align-items:center; gap:12px; padding:12px; border:1px solid #cdddbf; background:#eef4e6; border-radius:3px; margin:8px 0 12px; }
+.chat-selected-product .product-identity { flex:1; }
+.workspace .chat-selected-product > button { align-self:flex-start; padding:2px 8px; font-size:20px; }
+.workspace .market-page .identity-publisher { display:block; max-width:100%; padding:0; margin:4px 0 8px; font-size:12px; text-align:left; color:#526e49; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.workspace .order-identity-link { text-align:left; border:0; padding:0; background:transparent; }
+.workspace .order-identity-link:hover .identity-copy > strong { text-decoration:underline; }
+.workspace .order-number { display:block; margin-top:12px; }
+.workspace .harvest-home { gap:28px; }
+.workspace .harvest-home .harvest-hero { min-height:240px; grid-template-columns:1fr 1fr; }
+.workspace .harvest-home .harvest-hero-copy { display:flex; flex-direction:column; justify-content:center; padding:32px; gap:28px; }
+.workspace .harvest-home .harvest-hero h1 { font-size:40px; line-height:1.25; margin:0; }
+.workspace .harvest-home .harvest-hero-visual { min-height:216px; }
+.workspace .harvest-home .home-category-nav { grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px; padding-bottom:20px; }
+.workspace .harvest-home .home-category-nav button { font-size:14px; }
+.workspace .harvest-home .home-section-heading { margin-bottom:20px; }
+.workspace .harvest-home .home-section-heading h2 { display:flex; align-items:center; gap:6px; }
+.workspace .harvest-home .home-catalog-empty { min-height:200px; padding:28px; }
+.workspace .harvest-home .home-inbox-empty { min-height:180px; padding-block:24px; gap:16px; }
+.workspace .harvest-home .home-inbox-empty h3 { margin:0; }
+.workspace .harvest-home .home-map-legend { justify-content:space-between; padding-block:10px; }
+.workspace .harvest-home .recommendation-tabs { margin-bottom:24px; }
+.workspace .harvest-home .home-envelope { margin-bottom:0; }
+.tag-selection-count { display:flex; align-items:center; font-size:12px; color:#687967; margin-bottom:12px; }
+.workspace .chat-empty { gap:20px; }
+.workspace .chat-empty h2 { margin:0; }
+.workspace .chat-thread-heading .chat-peer-profile { display:flex; align-items:center; gap:12px; min-width:0; padding:4px; margin:-4px; border:0; background:transparent; text-align:left; border-radius:3px; color:inherit; }
+.workspace .chat-peer-profile .subpage-avatar { flex-shrink:0; }
+.workspace .chat-peer-copy { min-width:0; margin-top:0; }
+.workspace .chat-peer-name { display:block; font-size:15px; line-height:1.4; color:#3b5736; }
+.workspace .chat-thread-heading .chat-peer-profile > .subpage-avatar { display:grid; margin:0; font-size:17px; }
+.workspace .chat-peer-copy > span { display:block; margin-top:5px; font-size:12px; color:#72836c; }
+.workspace button.chat-peer-profile:hover { background:#edf2e5; }
+.workspace button.chat-peer-profile:hover .chat-peer-name { text-decoration:underline; text-underline-offset:4px; }
+.workspace button.chat-peer-profile:focus-visible { outline:2px solid #547541; outline-offset:4px; }
+.workspace .product-editor .product-form-actions { align-items:center; margin-top:24px; }
+.workspace .product-editor legend { display:flex; align-items:center; }
+.workspace .chat-composer-bottom .info-tip-trigger { margin-right:auto; }
+@media(max-width:760px) {
+  .workspace .harvest-home .home-category-nav { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media(max-width:640px) {
+  .workspace .harvest-home .harvest-hero { grid-template-columns:1fr; }
+  .workspace .harvest-home .harvest-hero-copy { padding:28px 24px; gap:24px; }
+  .workspace .harvest-home .harvest-hero h1 { font-size:32px; }
+  .workspace .harvest-home .harvest-hero-visual { min-height:150px; }
+  .workspace .harvest-home .home-category-nav { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .workspace .harvest-home .home-section-heading h2 { font-size:21px; }
+}

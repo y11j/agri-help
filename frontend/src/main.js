@@ -6,4 +6,5 @@ import './homepage.css';
 import './subpages.css';
 import './theme.css';
 import './market-masonry.css';
+import './clarity.css';
 createApp(App).mount('#app');
