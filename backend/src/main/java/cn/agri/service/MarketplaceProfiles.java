@@ -25,10 +25,12 @@ public class MarketplaceProfiles {
             "菌菇", List.of("香菇", "木耳"));
     private final JdbcTemplate db;
     private final BuyerTagCatalog catalog;
+    private final FarmerTagCatalog farmerCatalog;
 
-    public MarketplaceProfiles(JdbcTemplate db, BuyerTagCatalog catalog) {
+    public MarketplaceProfiles(JdbcTemplate db, BuyerTagCatalog catalog, FarmerTagCatalog farmerCatalog) {
         this.db = db;
         this.catalog = catalog;
+        this.farmerCatalog = farmerCatalog;
         new ResourceDatabasePopulator(new ClassPathResource("marketplace-schema.sql"))
                 .execute(Objects.requireNonNull(db.getDataSource()));
         Integer avatarColumn = db.queryForObject("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='marketplace_profiles' AND COLUMN_NAME='avatar'", Integer.class);
@@ -65,6 +67,7 @@ public class MarketplaceProfiles {
 
     public void validateTags(String role, Map<String,Object> input) {
         if (role.equals("BUYER")) catalog.validate(input.get("tags"));
+        if (role.equals("FARMER")) farmerCatalog.validate(input.get("tags"));
     }
 
     public void save(long userId, String role, Map<String, Object> input) {
@@ -74,6 +77,7 @@ public class MarketplaceProfiles {
                 ? Objects.toString(input.getOrDefault("city_code", previous.get("city_code")), "").trim() : "";
         check(tags.length() <= 240, "标签总长度不能超过240字");
         if (role.equals("BUYER")) tags = catalog.validate(tags);
+        if (role.equals("FARMER")) tags = farmerCatalog.validate(tags);
         check(city.isEmpty() || city.matches("[0-9]{6}"), "请选择有效城市");
         db.update("""
                 INSERT INTO marketplace_profiles(user_id,tags,city_code) VALUES (?,?,?)

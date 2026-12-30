@@ -372,6 +372,32 @@ class WorkflowTest {
   stock(first,"100","PENDING");
  }
 
+ @Test void farmerTagsAreCataloguedAndVisibleOnPublicProfile() throws Exception {
+  mvc.perform(get("/api/farmer-tags")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(5));
+  var input=params("name","农户","phone","13800138000","tags","土豆,西红柿,土豆","city_code","110100");
+  mvc.perform(put("/api/profile").session(fs).contentType("application/json").content(json.writeValueAsString(input)))
+    .andExpect(status().isOk()).andExpect(jsonPath("$.tags").value("土豆,西红柿"));
+  mvc.perform(get("/api/farmers/"+farmer.get("id"))).andExpect(jsonPath("$.tags").value("土豆,西红柿"));
+  for(String invalid:List.of("自定义作物","食堂","苹果,鲜橙,蜜橘,柚子,梨,桃,葡萄,草莓,西瓜,香蕉,猕猴桃,柠檬,芒果")){
+   input.put("tags",invalid);
+   mvc.perform(put("/api/profile").session(fs).contentType("application/json").content(json.writeValueAsString(input))).andExpect(status().isBadRequest());
+  }
+  input.put("username","tag"+UUID.randomUUID().toString().substring(0,8));input.put("password","Demo123456");input.put("role","FARMER");input.put("tags","非法标签");
+  mvc.perform(post("/api/auth/register").contentType("application/json").content(json.writeValueAsString(input))).andExpect(status().isBadRequest());
+  assertNull(users.findByUsername(params("username",input.get("username"))));
+ }
+ @Test void farmerProfileOnlyShowsOwnApprovedCurrentPositiveStock() throws Exception {
+  long current=create(product());review(current,"APPROVED");
+  long pending=create(product());
+  long expired=create(product());review(expired,"APPROVED");db.update("UPDATE products SET supply_date=? WHERE id=?",LocalDate.now().minusDays(1),expired);
+  var futureInput=product();futureInput.put("supply_start",LocalDate.now().plusDays(2).toString());long future=create(futureInput);review(future,"APPROVED");
+  long empty=create(product());review(empty,"APPROVED");db.update("UPDATE products SET quantity=0 WHERE id=?",empty);
+  long withdrawn=create(product());review(withdrawn,"APPROVED");products.updateStatus(params("id",withdrawn,"status","WITHDRAWN"));
+  mvc.perform(get("/api/farmers/"+farmer.get("id"))).andExpect(status().isOk())
+    .andExpect(jsonPath("$.products.length()").value(1)).andExpect(jsonPath("$.products[0].id").value(current))
+    .andExpect(jsonPath("$.products[0].price").value(2.5));
+  mvc.perform(get("/api/farmers/"+other.get("id"))).andExpect(jsonPath("$.products.length()").value(0));
+ }
  @Test void buyerTagsAreSharedValidatedAndBounded() throws Exception {
   mvc.perform(get("/api/buyer-tags")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(4));
   var input=params("name","采购者","phone","13800138000","tags","食堂,水果,苹果,食堂");

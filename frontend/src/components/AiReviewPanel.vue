@@ -128,19 +128,19 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); });
               <img v-if="detail.snapshot.image" :src="detail.snapshot.image" alt="待审核商品图片" loading="lazy"/>
               <dl><template v-for="(label, field) in fields" :key="field"><template v-if="detail.snapshot[field] !== undefined"><dt>{{ label }}</dt><dd>{{ detail.snapshot[field] }}</dd></template></template></dl>
               <p v-if="detail.snapshot.owner_enabled !== '1' || detail.snapshot.category_enabled !== '1'" class="ai-error">发布账号或分类已停用，请核实后处理。</p>
-              <div v-if="detail.target_status === 'PENDING' && item.target_status === 'PENDING'" class="ai-actions">
+              <div v-if="detail.target_status === 'PENDING' && item.target_status === 'PENDING' && reviewRequest?.item.id!==item.id" class="ai-actions">
                 <button type="button" class="primary small" :disabled="busy" @click="openReview(item, 'APPROVED')">人工确认通过</button>
                 <button type="button" class="outline small" :disabled="busy" @click="openReview(item, 'REJECTED')">人工驳回</button>
               </div>
               <details><summary>历史任务（最近30次）</summary><ol class="ai-history"><li v-for="job in detail.history" :key="job.id">{{ labels[job.state] }} · {{ time(job.created_at) }}<span v-if="job.decision"> · {{ decisions[job.decision] }}</span><p>{{ job.reason || '等待分析结果' }}</p></li></ol></details>
             </template>
           </div>
+          <ReviewDialog v-if="reviewRequest?.item.id===item.id" :key="item.id+reviewRequest.result" inline :result="reviewRequest.result" :subject="item.name"
+            :initial-comment="item.decision && item.decision !== 'ERROR' ? item.reason : ''" :submit="submitReview" @cancel="reviewRequest=null" @complete="reviewCompleted"/>
         </article>
       </div>
     </details>
     <p v-else-if="status">暂无AI审核记录。</p>
-    <ReviewDialog v-if="reviewRequest" :result="reviewRequest.result" :subject="reviewRequest.item.name"
-      :initial-comment="reviewRequest.item.decision && reviewRequest.item.decision !== 'ERROR' ? reviewRequest.item.reason : ''" :submit="submitReview" @cancel="reviewRequest = null" @complete="reviewCompleted"/>
   </section>
 </template>
 

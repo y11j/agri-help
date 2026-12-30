@@ -37,6 +37,7 @@ const phone=computed(()=>{
         <details v-if="detail.reviews?.length" class="product-detail-reviews"><summary>审核记录（{{ detail.reviews.length }}）</summary>
           <div v-for="(review,index) in detail.reviews" :key="review.id ?? index"><strong>{{ statusName(review.result) }}</strong><span>{{ review.admin_name }}</span><p>{{ review.comment || '无补充意见' }}</p><time>{{ String(review.created_at || '').replace('T',' ').slice(0,19) }}</time></div>
         </details>
+        <slot name="review"/>
       </div>
     </div>
     <footer class="product-detail-footer"><div class="product-detail-favorite"><slot name="favorite"/></div><div class="product-detail-operations"><slot/></div></footer>

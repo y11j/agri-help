@@ -1,6 +1,6 @@
 <script setup>
 import InfoTip from './InfoTip.vue';
-import { computed, onMounted, ref, useId } from 'vue';
+import { computed, ref, useId, watch } from 'vue';
 import RegionSelect from './RegionSelect.vue';
 import { api } from '../api.js';
 
@@ -13,10 +13,11 @@ const selectedTags = computed(() => (props.form.tags || '').split(/[,，、；;\
 const allowedTags = computed(() => new Set(groups.value.flatMap(group => group.tags)));
 const oldTags = computed(() => groups.value.length ? selectedTags.value.filter(tag => !allowedTags.value.has(tag)) : []);
 async function loadTags() {
-  try { groups.value = await api('/buyer-tags'); tagError.value = ''; }
-  catch { tagError.value = '采购标签暂时加载失败，请重试'; }
+  const role=props.role;
+  try { const result = await api(role === 'FARMER' ? '/farmer-tags' : '/buyer-tags'); if(props.role===role){groups.value=result;tagError.value='';} }
+  catch { if(props.role===role)tagError.value = '标签暂时加载失败，请重试'; }
 }
-onMounted(loadTags);
+watch(()=>props.role,()=>{groups.value=[];tagError.value='';editingTags.value=false;loadTags();},{immediate:true});
 function toggleTag(tag) {
   const tags = selectedTags.value;
   if (tags.includes(tag)) props.form.tags = tags.filter(item => item !== tag).join(',');
@@ -26,15 +27,15 @@ function toggleTag(tag) {
 
 <template>
   <template v-if="role === 'FARMER' || role === 'BUYER'">
-    <fieldset v-if="role === 'BUYER'" class="buyer-tag-picker">
-      <legend>采购兴趣</legend>
+    <fieldset class="buyer-tag-picker">
+      <legend>{{ role === 'FARMER' ? '主要作物' : '采购兴趣' }}</legend>
       <div class="tag-picker-toolbar" :class="{'is-editing':editingTags}">
         <div v-if="!editingTags" class="selected-tag-summary">
           <span v-for="tag in selectedTags" :key="tag" class="selected-tag-chip">{{ tag }}</span>
           <span v-if="!selectedTags.length" class="muted">未选择标签</span>
         </div>
         <span v-if="editingTags" class="tag-selection-count">{{ selectedTags.length }}/12</span>
-        <InfoTip v-if="!hideBuyerTip" label="采购兴趣说明" text="最多选择12项，用于推荐货源。"/>
+        <InfoTip v-if="!hideBuyerTip" :label="role === 'FARMER' ? '主要作物说明' : '采购兴趣说明'" :text="role === 'FARMER' ? '从分类标签中最多选择12项，将展示在农户主页。' : '最多选择12项，用于推荐货源。'"/>
         <button type="button" class="outline tag-edit-button" :aria-expanded="editingTags" :aria-controls="tagOptionsId"
           @click="editingTags = !editingTags">{{ editingTags ? '收起' : selectedTags.length ? '修改标签' : '选择标签' }}</button>
       </div>
@@ -54,11 +55,6 @@ function toggleTag(tag) {
       <button v-if="selectedTags.length" type="button" class="outline" @click="form.tags = ''">清空选择</button>
       </div>
     </fieldset>
-    <label v-else>种植作物标签
-      <input v-model="form.tags" maxlength="240"
-        :placeholder="role === 'FARMER' ? '例如：蜜橘、油菜' : '例如：果汁加工、蜜橘'">
-      <InfoTip label="作物标签格式" text="多个标签用逗号分隔。"/>
-    </label>
     <label v-if="role === 'FARMER'">所在地区
       <RegionSelect v-model="form.city_code" value-mode="code" label="所在地区" placeholder="选择省份或城市"/>
     </label>

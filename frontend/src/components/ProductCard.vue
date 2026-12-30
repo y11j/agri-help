@@ -61,12 +61,15 @@ const samplePhoto = computed(() => {
       </div>
       <div class="deadline">供应期 {{ p.supply_start }} 至 {{ p.supply_date }}</div>
       <ExpiryBadge :end="p.supply_date" :start="p.supply_start" :status="p.status"/>
-      <button v-if="p.owner_username" class="text-btn product-publisher" @click="$emit('farmer',p.owner_id)">{{ p.owner_name || p.owner_username }}</button>
+      <button v-if="p.owner_name || p.owner_username" class="text-btn product-publisher" @click="$emit('farmer',p.owner_id)"><UserAvatar :src="p.owner_avatar" :farmer-id="p.owner_id"/><span>{{ p.owner_name || p.owner_username }}</span></button>
     </div>
   </article>
 </template>
 <style scoped>
 .identity-publisher :deep(.user-avatar) { width:24px; height:24px; }
+.product-publisher { display:flex; align-items:center; gap:7px; max-width:100%; text-align:left; }
+.product-publisher :deep(.user-avatar) { width:24px; height:24px; }
+.product-publisher > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .publisher-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .product-supply-period { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:11px; color:var(--muted); margin:7px 0; }
 .product-review-feedback { margin:8px 0; padding:8px 10px; background:#fff2e7; color:#875b36; font-size:12px; line-height:1.7; border-radius:4px; overflow-wrap:anywhere; }

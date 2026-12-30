@@ -48,6 +48,17 @@ public class MarketplaceService {
         check(user.get("role").equals("FARMER"), "该账号不是农户");
         Map<String, Object> result = params("id", farmerId, "name", user.get("name"), "username", user.get("username"));
         result.putAll(profiles.get(farmerId));
+        result.put("products", db.queryForList("""
+                SELECT p.id,p.owner_id,p.category_id,p.name,p.origin,p.quantity,p.unit,p.price,p.image,
+                  p.status,p.supply_start,p.supply_date,p.created_at,c.name category_name,u.name owner_name,
+                  u.username owner_username,COALESCE(mp.avatar,'') owner_avatar
+                FROM products p JOIN categories c ON c.id=p.category_id JOIN users u ON u.id=p.owner_id
+                  LEFT JOIN marketplace_profiles mp ON mp.user_id=u.id
+                WHERE p.owner_id=? AND p.status='APPROVED' AND p.quantity>0
+                  AND p.supply_start<=CURRENT_DATE AND p.supply_date>=CURRENT_DATE
+                  AND c.enabled=1 AND u.enabled=1
+                ORDER BY p.created_at DESC,p.id DESC
+                """, farmerId));
         result.put("posts", db.queryForList("""
                 SELECT id,body,images,created_at FROM marketplace_posts WHERE farmer_id=? ORDER BY id DESC LIMIT 50
                 """, farmerId).stream().map(post->{

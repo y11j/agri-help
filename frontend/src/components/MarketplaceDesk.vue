@@ -2,11 +2,12 @@
 import UserAvatar from './UserAvatar.vue';
 import RegionSelect from './RegionSelect.vue';
 import InfoTip from './InfoTip.vue';
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue';
 import PageHeading from './PageHeading.vue';
 import ReviewDialog from './ReviewDialog.vue';
 import AiReviewPanel from './AiReviewPanel.vue';
 import ProductIdentity from './ProductIdentity.vue';
+import ProductCard from './ProductCard.vue';
 import HomeIcon from './HomeIcon.vue';
 import ExpiryBadge from './ExpiryBadge.vue';
 import { api } from '../api.js';
@@ -16,6 +17,9 @@ import { cityName } from '../regions.js';
 const props = defineProps({
   page: String, embedded: Boolean, overlayOpen: Boolean, keyword: String, user: Object, context: Object, categories: Array, today: String, dateTime: Function
 });
+const money = value => Number(value).toFixed(2);
+const crop = () => '🌱';
+const supplyStatus = () => '正在供应';
 const emit = defineEmits(['chat', 'product', 'application', 'unread', 'farmer']);
 const scope = ref(props.page === 'demandReview' ? 'review' : props.context?.own ? 'mine' : 'public');
 const entries = ref([]);
@@ -63,6 +67,16 @@ function demandLabel(demand) {
 }
 const reviewRequest = ref(null);
 const farmer = ref(null);
+const farmerTab = ref(props.context?.farmerTab === 'posts' ? 'posts' : 'supplies');
+const farmerTabsId = useId();
+const farmerCropTags = computed(() => [...new Set((farmer.value?.tags || '').split(/[,，、；;\s]+/).filter(Boolean))]);
+async function farmerTabKeydown(event) {
+  if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+  event.preventDefault();
+  farmerTab.value=event.key==='Home' ? 'supplies' : event.key==='End' ? 'posts' : farmerTab.value==='supplies' ? 'posts' : 'supplies';
+  await nextTick();
+  document.getElementById(farmerTabsId+'-'+farmerTab.value+'-tab')?.focus();
+}
 const postBody = ref('');
 const postImages = ref([]);
 const postUploading = ref(false);
@@ -111,7 +125,8 @@ function viewPickerProduct(product){ emit('product',product); }
 function removeProduct(){ selectedProduct.value=null; attachment.value=''; }
 watch(productSearch,()=>{clearTimeout(productSearchTimer);productSearchTimer=setTimeout(()=>loadShareables(),250);});
 defineExpose({
-  navigationContext: () => ({ ...props.context, peer: peer.value, draft: chatBody.value, attachment: attachment.value, product:selectedProduct.value })
+  refreshDemands: () => action(() => listDemands()),
+  navigationContext: () => ({ ...props.context, farmerTab:farmerTab.value, peer: peer.value, draft: chatBody.value, attachment: attachment.value, product:selectedProduct.value })
 });
 let refreshTimer;
 async function loadChatPeers() {
@@ -173,13 +188,6 @@ async function listDemands(more = false) {
 watch(() => props.keyword, () => {
   if (props.page === 'demands') action(() => listDemands());
 });
-
-async function setScope(next) {
-  await action(async () => {
-    scope.value = next;
-    await listDemands();
-  });
-}
 
 async function submitDemand() {
   await action(async () => {
@@ -351,18 +359,14 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
       <PageHeading v-if="!embedded && scope === 'notification'" title="采购需求通知">
         <button class="outline" @click="returnToInbox">返回收件箱</button>
       </PageHeading>
-      <div v-if="page==='demands' || page==='demandReview'" class="demand-toolbar">
-        <div v-if="page === 'demands' && user?.role === 'BUYER'" class="subpage-tabs">
-          <button :class="{ selected: scope === 'public' }" @click="setScope('public')">公开需求</button>
-          <button :class="{ selected: scope === 'mine' }" @click="setScope('mine')">我的需求</button>
-        </div>
+      <div v-if="!embedded && (page==='demands' || page==='demandReview')" class="demand-toolbar">
         <div class="demand-toolbar-actions">
           <button type="button" class="inbox-refresh" title="刷新列表" aria-label="刷新列表" :aria-busy="busy" :disabled="busy" @click="action(() => listDemands())"><HomeIcon name="refresh"/></button>
-          <button v-if="page === 'demands' && user?.role === 'BUYER'" type="button" class="primary" :disabled="busy" @click="newDemand">{{ demandOpen && !demandForm.id ? '收起表单' : '＋ 发布采购需求' }}</button>
+          <button v-if="!embedded && context?.own && page === 'demands' && user?.role === 'BUYER'" type="button" class="primary" :disabled="busy" @click="newDemand">{{ demandOpen && !demandForm.id ? '收起表单' : '＋ 发布采购需求' }}</button>
         </div>
       </div>
       <AiReviewPanel v-if="page==='demandReview'" kind="DEMAND" @changed="action(() => listDemands())"/>
-      <form v-if="demandOpen" ref="demandEditor" class="subpage-panel demand-editor" @submit.prevent="submitDemand">
+      <form v-if="!embedded && context?.own && demandOpen" ref="demandEditor" class="subpage-panel demand-editor" @submit.prevent="submitDemand">
         <h2>{{ demandForm.id ? '修改采购需求' : '发布采购需求' }}</h2>
         <InfoTip label="需求审核规则" :text="demandForm.id ? '修改后重新审核，审核通过前不公开。' : '填写所需农产和收货地区，审核通过后农户可以联系你。'"/>
         <div class="form-grid">
@@ -379,27 +383,29 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
         <div class="profile-form-actions"><button class="outline" type="button" :disabled="busy" @click="demandOpen = false">取消</button>
           <button class="primary" :disabled="busy">{{ busy ? '正在提交…' : demandForm.id ? '保存并重新提交审核' : '提交审核' }}</button></div>
       </form>
+      <p v-if="embedded" class="demand-results-count">已展示 {{ entries.length }} 条采购需求</p>
       <div class="demand-grid">
         <article v-for="demand in entries" :key="demand.id" :data-demand-id="demand.id" class="subpage-panel demand-card">
           <div class="demand-card-heading">
-            <div><span class="demand-category">{{ demand.category_name }}</span><h2>{{ demand.name }}</h2></div>
+            <h2><span class="demand-category">{{ demand.category_name }} · </span>{{ demand.name }}</h2>
             <span class="status-pill" :data-state="demand.status">{{ demandLabel(demand) }}</span>
           </div>
           <dl class="demand-metrics">
             <div><dt>意向采购</dt><dd class="demand-quantity">{{ demand.quantity }} <small>{{ demand.unit }}</small></dd></div>
-            <div><dt>采购截止</dt><dd>{{ demand.deadline }}</dd><ExpiryBadge :end="demand.deadline" :status="demand.status" kind="demand" :today="today"/></div>
+            <div><dt>收货地区</dt><dd>{{ demand.delivery_region || '未填写' }}</dd></div>
+            <div><dt>截止时间</dt><dd>{{ demand.deadline }}</dd><ExpiryBadge :end="demand.deadline" :status="demand.status" kind="demand" :today="today"/></div>
           </dl>
-          <div class="demand-delivery"><HomeIcon name="pin"/><span>收货地区：<strong>{{ demand.delivery_region || '未填写' }}</strong></span></div>
           <p :id="'demand-description-'+demand.id" class="preserve demand-description" :class="{'is-expanded':expandedDemands.has(demand.id)}">{{ demand.description }}</p>
-          <button type="button" class="text-btn demand-expand" :aria-expanded="expandedDemands.has(demand.id)" :aria-controls="'demand-description-'+demand.id" @click="toggleDemand(demand.id)">{{ expandedDemands.has(demand.id) ? '收起详情' : '查看详情' }}</button>
           <div class="demand-card-footer">
             <div class="user-cell"><UserAvatar class="subpage-avatar" :src="demand.buyer_avatar"/>
-              <span>{{ demand.buyer_name }}<small>@{{ demand.username }}</small></span></div>
-            <button v-if="user?.role === 'FARMER' && demand.status === 'APPROVED' && demand.deadline>=today" class="outline"
-              @click="emit('chat', { id: demand.buyer_id, name: demand.buyer_name, avatar: demand.buyer_avatar })">私聊采购方</button>
+              <span class="demand-buyer-copy"><strong :title="demand.buyer_name">{{ demand.buyer_name }}</strong><small class="demand-date">{{ demand.closed_at ? '关闭于 '+dateTime(demand.closed_at) : demand.updated_at ? '更新于 '+dateTime(demand.updated_at) : '发布于 '+dateTime(demand.created_at) }}</small></span></div>
+            <div class="demand-card-actions">
+              <button type="button" class="outline" :aria-expanded="expandedDemands.has(demand.id)" :aria-controls="'demand-description-'+demand.id" @click="toggleDemand(demand.id)">{{ expandedDemands.has(demand.id) ? '收起详情' : '查看详情' }}</button>
+              <button v-if="user?.role === 'FARMER' && demand.status === 'APPROVED' && demand.deadline>=today" class="primary"
+                @click="emit('chat', { id: demand.buyer_id, name: demand.buyer_name, avatar: demand.buyer_avatar })">私聊</button>
+            </div>
           </div>
-          <p class="demand-date muted">{{ demand.closed_at ? '关闭于 '+dateTime(demand.closed_at) : demand.updated_at ? '更新于 '+dateTime(demand.updated_at) : '发布于 '+dateTime(demand.created_at) }}</p>
-          <div v-if="page==='demands' && user?.id===demand.buyer_id && demand.status!=='CLOSED'" class="actions demand-owner-actions">
+          <div v-if="!embedded && context?.own && page==='demands' && user?.id===demand.buyer_id && demand.status!=='CLOSED'" class="actions demand-owner-actions">
             <button type="button" class="outline" :disabled="busy" @click="editDemand(demand)">{{ demand.status==='REJECTED' ? '修改后重提' : '修改需求' }}</button>
             <button type="button" class="text-btn" :disabled="busy" @click="closeDemand(demand)">关闭需求</button>
           </div>
@@ -407,10 +413,12 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
             <strong>审核意见</strong><p class="preserve">{{ demand.review_comment }}</p>
           </div>
           <div v-if="user?.role === 'ADMIN' && demand.status === 'PENDING'" class="demand-review-note">
-            <div class="actions">
+            <div v-if="reviewRequest?.demand.id!==demand.id" class="actions">
               <button class="primary" :disabled="busy" @click="review(demand, 'APPROVED')">审核通过</button>
               <button class="outline" :disabled="busy" @click="review(demand, 'REJECTED')">驳回</button>
             </div>
+            <ReviewDialog v-if="reviewRequest?.demand.id===demand.id" :key="demand.id+reviewRequest.result" inline :result="reviewRequest.result" :subject="demand.name"
+              :submit="submitReview" @cancel="reviewRequest=null" @complete="reviewCompleted"/>
           </div>
         </article>
       </div>
@@ -508,21 +516,33 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
     </template>
 
     <template v-else-if="page === 'farmer' && farmer">
-      <div class="subpage-panel farmer-profile-header">
+      <div class="subpage-panel farmer-home-profile">
+      <div class="farmer-profile-header">
         <UserAvatar class="subpage-avatar" :src="farmer.avatar"/>
-        <div><h1>{{ farmer.name }}</h1><p>@{{ farmer.username }} <span v-if="farmer.city_code">· {{ cityName(farmer.city_code) }}</span></p></div>
-        <button v-if="user?.role === 'BUYER'" class="outline" @click="emit('chat', farmer)">私聊农户</button>
+        <div class="farmer-profile-copy"><h1>{{ farmer.name }}</h1><p>@{{ farmer.username }}</p><p v-if="farmer.city_code" class="farmer-profile-location"><HomeIcon name="pin"/>{{ cityName(farmer.city_code) }}</p></div>
+        <button v-if="user?.role === 'BUYER'" class="primary" @click="emit('chat', farmer)">私聊农户</button>
       </div>
-      <div class="farmer-profile-grid">
-        <aside class="subpage-panel farmer-crop-panel">
-          <h2>主要作物</h2>
-          <div v-if="farmer.tags" class="crop-tags">
-            <span v-for="tag in farmer.tags.split(/[,，、；;]+/).filter(item => item.trim())" :key="tag" class="status-pill">{{ tag.trim() }}</span>
+        <div class="farmer-home-crops">
+          <span class="farmer-crops-label">主要作物</span>
+          <div v-if="farmerCropTags.length" class="crop-tags">
+            <span v-for="tag in farmerCropTags" :key="tag" class="status-pill">{{ tag }}</span>
           </div>
           <p v-else class="muted">暂未填写作物标签。</p>
-        </aside>
-        <section class="farmer-timeline">
-          <h2>农场动态</h2>
+        </div>
+      </div>
+      <div class="farmer-home-tabs" role="tablist" aria-label="农户主页内容" @keydown="farmerTabKeydown">
+        <button :id="farmerTabsId+'-supplies-tab'" type="button" role="tab" :aria-selected="farmerTab==='supplies'" :aria-controls="farmerTabsId+'-supplies'" :tabindex="farmerTab==='supplies' ? 0 : -1" @click="farmerTab='supplies'">正在供应 <span>{{ farmer.products?.length || 0 }}</span></button>
+        <button :id="farmerTabsId+'-posts-tab'" type="button" role="tab" :aria-selected="farmerTab==='posts'" :aria-controls="farmerTabsId+'-posts'" :tabindex="farmerTab==='posts' ? 0 : -1" @click="farmerTab='posts'">农场动态</button>
+      </div>
+          <section v-show="farmerTab==='supplies'" :id="farmerTabsId+'-supplies'" class="farmer-supplies market-page" role="tabpanel" :aria-labelledby="farmerTabsId+'-supplies-tab'" tabindex="0">
+            <div v-if="farmer.products?.length" class="market-masonry">
+              <ProductCard v-for="product in farmer.products" :key="product.id" :p="product" page="market" masonry
+                :status-name="supplyStatus" :money="money" :crop="crop" :date-time="dateTime"
+                @detail="emit('product',$event)" @farmer="emit('farmer',$event)"/>
+            </div>
+            <div v-else class="subpage-empty"><strong>暂无正在供应的商品</strong></div>
+          </section>
+        <section v-show="farmerTab==='posts'" :id="farmerTabsId+'-posts'" class="farmer-timeline" role="tabpanel" :aria-labelledby="farmerTabsId+'-posts-tab'" tabindex="0">
           <form v-if="user?.id === farmer.id" class="subpage-panel demand-editor" @submit.prevent="post">
             <label>发布农场动态<textarea v-model="postBody" maxlength="1500" rows="3" :required="!postImages.length" :disabled="busy"></textarea></label>
             <div v-if="postImages.length" class="post-image-previews">
@@ -546,15 +566,35 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
           </article>
           <div v-if="!farmer.posts.length" class="subpage-empty"><strong>暂无农场动态</strong></div>
         </section>
-      </div>
     </template>
-    <ReviewDialog v-if="reviewRequest" :result="reviewRequest.result" :subject="reviewRequest.demand.name"
-      :submit="submitReview" @cancel="reviewRequest=null" @complete="reviewCompleted"/>
   </section>
 </template>
 
 <style scoped>
 .contact-unread-dot { width:7px; height:7px; border-radius:50%; background:#e65345; margin-left:auto; flex-shrink:0; }
+.workspace .farmer-home-profile { padding:20px 24px; margin-bottom:16px; border-radius:10px; background:#fffefa; box-shadow:none; }
+.workspace .farmer-home-profile .farmer-profile-header { background:transparent; padding:0; margin:0; flex-wrap:wrap; }
+.farmer-profile-copy { flex:1; min-width:140px; }
+.farmer-profile-copy h1 { font-size:24px; line-height:1.4; }
+.farmer-profile-copy p { font-size:13px; color:#74806b; line-height:1.7; }
+.farmer-profile-location { display:flex; align-items:center; gap:5px; }
+.farmer-profile-location svg { width:14px; height:14px; }
+.farmer-home-crops { display:flex; align-items:baseline; gap:12px; margin-top:16px; }
+.farmer-crops-label { flex-shrink:0; font-size:13px; color:#6a7b60; }
+.farmer-home-crops > p { margin:0; }
+.farmer-home-crops .crop-tags { min-width:0; }
+.farmer-home-crops .status-pill { background:#edf3e5; color:#345b2c; border:1px solid #dce5d6; }
+.farmer-home-tabs { display:flex; gap:28px; margin:0 0 20px; border-bottom:1px solid var(--line); }
+.farmer-home-tabs > button { display:flex; align-items:center; gap:8px; padding:12px 0; border:0; border-bottom:2px solid transparent; border-radius:0; background:transparent; color:#78816f; font-size:16px; }
+.farmer-home-tabs > button[aria-selected="true"] { border-bottom-color:#426d38; color:#234b36; font-weight:600; }
+.farmer-home-tabs > button span { font-size:12px; padding:1px 6px; border-radius:4px; background:#edf3e5; }
+.farmer-home-tabs > button:focus-visible { outline:2px solid #547541; outline-offset:3px; }
+.farmer-timeline > .demand-editor { margin-bottom:16px; }
+@media(max-width:480px) { .workspace .farmer-home-profile { padding:16px; }.farmer-profile-copy h1 { font-size:20px; }.farmer-home-crops { gap:8px; }.farmer-profile-header > button { padding:8px 12px; } }
+.workspace .farmer-supplies .market-masonry { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.farmer-supplies { margin-bottom:24px; }
+@media(max-width:1100px) { .workspace .farmer-supplies .market-masonry { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:480px) { .workspace .farmer-supplies .market-masonry { grid-template-columns:minmax(0,1fr); } }
 .demand-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; margin:0 0 16px; border-bottom:1px solid var(--line); }
 .workspace .demand-toolbar .subpage-tabs { min-width:0; margin:0; border:0; }
 .demand-toolbar-actions { display:flex; align-items:center; gap:10px; margin-left:auto; padding-bottom:5px; }
@@ -582,20 +622,35 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
 .post-image-gallery.single-image { grid-template-columns:minmax(0,420px); }
 .post-image-gallery.single-image img { aspect-ratio:auto; max-height:520px; object-fit:contain; object-position:left center; }
 @media(max-width:480px){.post-image-gallery { gap:8px; }.post-image-preview { width:80px; height:80px; }}
-.demand-card { display:flex; flex-direction:column; min-width:0; }
-.demand-card-heading h2 { line-height:1.5; overflow-wrap:anywhere; }
+.demand-grid,.embedded-desk .demand-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
+.demand-results-count { margin:0 0 16px; font-size:13px; color:#65745e; }
+.workspace .demand-card { display:flex; flex-direction:column; min-width:0; padding:22px; border:1px solid #dce4d7; border-radius:10px; background:#fffefa; box-shadow:none; }
+.workspace .demand-card-heading h2 { margin:0; font-size:19px; line-height:1.5; overflow-wrap:anywhere; }
+.demand-category { font-size:14px; font-weight:500; color:#6a7b60; }
 .demand-card-heading .status-pill { flex-shrink:0; }
-.demand-metrics { padding:14px; background:#f4f7ee; border-radius:5px; align-items:start; }
-.demand-metrics dd.demand-quantity { font-size:25px; line-height:1.5; font-weight:700; color:#355c36; }
+.workspace .demand-card .demand-metrics { grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1.15fr); gap:14px; padding:0; margin:20px 0 14px; background:transparent; border-radius:0; align-items:center; }
+.demand-metrics > div { min-width:0; }
+.demand-metrics > div + div { border-left:1px solid #dce4d7; padding-left:14px; }
+.demand-metrics dt { color:#7b8574; font-size:12px; margin-bottom:5px; }
+.demand-metrics dd { font-size:14px; line-height:1.6; font-weight:500; }
+.demand-metrics dd.demand-quantity { font-size:30px; line-height:1.3; font-weight:600; color:#315c35; font-variant-numeric:tabular-nums; }
 .demand-quantity small { font-size:13px; font-weight:400; }
 .demand-delivery { display:flex; align-items:flex-start; gap:6px; font-size:12px; line-height:1.8; margin:14px 0 10px; color:#68765c; }
 .demand-delivery svg { width:15px; height:15px; margin-top:3px; flex-shrink:0; }
 .demand-delivery strong { color:#465a3d; font-weight:500; overflow-wrap:anywhere; }
-.demand-description { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; line-height:1.8; margin:0; flex:0 0 auto; }
+.demand-description { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font-size:14px; line-height:1.8; min-height:50px; margin:0 0 16px; flex:0 0 auto; }
 .demand-description.is-expanded { display:block; overflow:visible; }
 .demand-expand { align-self:flex-start; padding:5px 0; margin:3px 0 12px; font-size:12px; }
-.demand-card-footer { margin-top:auto; }
-.demand-date { font-size:11px; margin:10px 0 0; }
+.demand-card-footer { margin-top:auto; padding-top:14px; gap:12px; }
+.demand-card-footer .user-cell { flex:1 1 150px; }
+.demand-card-footer .subpage-avatar { width:32px; height:32px; }
+.demand-buyer-copy { min-width:0; }
+.demand-buyer-copy strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:500; }
+.demand-card-actions { display:flex; flex-shrink:0; gap:8px; }
+.demand-card-actions > button { min-height:34px; padding:6px 12px; font-size:12px; white-space:nowrap; }
+.demand-date { font-size:11px; margin:3px 0 0; line-height:1.6; }
+@media(max-width:1100px) { .demand-grid,.embedded-desk .demand-grid { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:480px) { .workspace .demand-card { padding:16px; }.workspace .demand-card .demand-metrics { gap:10px; }.demand-metrics > div + div { padding-left:10px; }.demand-metrics dd.demand-quantity { font-size:25px; }.demand-metrics dd { font-size:12px; }.demand-card-actions { margin-left:auto; } }
 .demand-owner-actions { border-top:1px solid var(--line); padding-top:12px; margin-top:12px; flex-wrap:wrap; }
 .demand-editor { scroll-margin-top:90px; }
 .demand-editor-hint { font-size:12px; line-height:1.8; margin-bottom:16px; }

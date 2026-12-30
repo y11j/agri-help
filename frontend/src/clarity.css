@@ -1,4 +1,13 @@
 /* Compact headings and direct actions replace repeated explanatory copy. */
+.workspace .market-page .catalog-search.demand-public-search { display:flex; align-items:center; gap:8px; max-width:none; height:42px; margin:8px 0 18px; padding:0; border:0; border-radius:0; background:transparent; overflow:visible; box-shadow:none; }
+.workspace .market-page .demand-public-search input { flex:1; width:0; min-width:0; height:42px; border:1px solid #d5dfd2; border-radius:3px; background:#fffefa; }
+.workspace .market-page .catalog-search.demand-public-search > button { min-height:42px; height:42px; flex-shrink:0; padding:0 14px; border-radius:3px; }
+.workspace .market-page .catalog-search.demand-public-search > .demand-reset { background:transparent; color:#65745e; }
+.workspace .market-page .catalog-search.demand-public-search > .demand-refresh { display:grid; place-items:center; width:42px; padding:8px; background:transparent; border:1px solid #d5dfd2; color:#234b36; }
+.demand-public-search .home-icon { width:18px; height:18px; }
+@media(max-width:480px) { .workspace .market-page .catalog-search.demand-public-search { gap:6px; }.workspace .market-page .catalog-search.demand-public-search > button { padding:0 10px; } }
+.workspace .product-card-review { padding:0 12px 12px; }
+.workspace .product-card-review > .actions { justify-content:flex-end; padding-top:8px; }
 .workspace .chat-product-link.rich-product-link { display:block; max-width:360px; width:100%; padding:12px; }
 .workspace .chat-product-link.rich-product-link .identity-copy strong { font-size:14px; }
 .workspace .chat-product-link.rich-product-link .identity-copy .identity-meta { display:flex; font-size:12px; }
