@@ -28,13 +28,13 @@ public class DeepSeekReviewer {
     @Value("${ai.review.enabled:false}") boolean enabled;
     @Value("${ai.review.api-key:}") String key;
     @Value("${ai.review.model:deepseek-flash}") String model;
-    @Value("${ai.review.threshold:0.90}") double threshold;
+    @Value("${ai.review.threshold:0.85}") double threshold;
     @Value("${ai.review.timeout-seconds:60}") int timeout;
     @org.springframework.beans.factory.annotation.Autowired
     public DeepSeekReviewer(ObjectMapper json) { this(json,HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NEVER).build()); }
     DeepSeekReviewer(ObjectMapper json,HttpClient client) { this.json=json;this.client=client; }
     public boolean ready() { return enabled && key!=null && !key.isBlank(); }
-    public double threshold() { return Double.isFinite(threshold)?Math.max(0.9,Math.min(1,threshold)):1; }
+    public double threshold() { return Double.isFinite(threshold)?Math.max(0.85,Math.min(1,threshold)):1; }
 
     public Verdict review(String kind, String snapshot) throws Exception {
         if(!ready())return new Verdict("ERROR",null,"AI未启用或Key未配置",false);
@@ -59,6 +59,7 @@ public class DeepSeekReviewer {
             不确定、信息冲突、涉及需核验资质或不能确认图片内容时，必须HUMAN。异常价格只是复查线索，不能据此直接驳回。
             APPROVE仅用于信息清楚一致且无明显违规；REJECT仅用于有明确可指出的违规；其余HUMAN。
             只输出json，不输出思维过程。reason仅用一句中文说明可核对的结果/问题，不超过200字。
+            建议人工或置信度偏低时，reason应指出具体不能确认的可观察事项及需人工核对的内容，不要只写正面评价。若没有发现具体问题，如实说明，不得编造疑点，不得为了达到门槛抬高分数。
             必须包含四个字段，decision只能是APPROVE、REJECT、HUMAN之一，confidence必须为数字，image_checked必须为布尔值。
             合格示例：{"decision":"APPROVE","confidence":0.92,"reason":"图片清晰、图文一致，无明显违规","image_checked":true}
             需复查示例：{"decision":"HUMAN","confidence":0.7,"reason":"商品名称与图片内容存在冲突","image_checked":true}

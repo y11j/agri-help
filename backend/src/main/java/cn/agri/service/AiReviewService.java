@@ -74,7 +74,9 @@ public class AiReviewService {
             if(!enabledOwner)blockers.add("发布账号或分类已停用");
             if(expired)blockers.add("内容已过截止日期");
             boolean failed="ERROR".equals(verdict.decision());
-            if(!failed && (verdict.confidence()==null||!Double.isFinite(verdict.confidence())||verdict.confidence()<reviewer.threshold()))blockers.add("置信度未达到自动通过阈值");
+            if(!failed && (verdict.confidence()==null||!Double.isFinite(verdict.confidence())||verdict.confidence()<reviewer.threshold()))
+                blockers.add(verdict.confidence()==null||!Double.isFinite(verdict.confidence()) ? "未取得有效置信度，需人工确认"
+                    : String.format(java.util.Locale.ROOT,"转人工原因：置信度%.1f%%低于本次自动通过门槛%.1f%%，不代表已判定违规",verdict.confidence()*100,reviewer.threshold()*100));
             if(!failed&&kind.equals("PRODUCT")&&!verdict.imageChecked())blockers.add("图片未确认");
             if(!failed&&!"APPROVE".equals(verdict.decision()))blockers.add("REJECT".equals(verdict.decision())?"AI建议驳回，须由管理员确认":"AI建议人工复查");
             String state=!failed&&blockers.isEmpty()?"APPROVED":"HUMAN";

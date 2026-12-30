@@ -58,7 +58,7 @@ class DeepSeekReviewerTest {
     }
     @Test void confidenceThresholdHasConservativeBounds() {
         var reviewer=new DeepSeekReviewer(json);
-        reviewer.threshold=.1;assertEquals(.9,reviewer.threshold());
+        reviewer.threshold=.1;assertEquals(.85,reviewer.threshold());
         reviewer.threshold=Double.NaN;assertEquals(1,reviewer.threshold());
     }
 }

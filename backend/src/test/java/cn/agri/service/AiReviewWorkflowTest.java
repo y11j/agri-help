@@ -80,7 +80,7 @@ class AiReviewWorkflowTest {
         long pid=product();ai.finish(processing("PRODUCT",pid),approve(.8,false));
         assertEquals("PENDING",productStatus(pid));var saved=job("PRODUCT",pid);
         assertEquals("HUMAN",saved.get("state"));
-        assertTrue(saved.get("reason").toString().contains("置信度未达到"));assertTrue(saved.get("reason").toString().contains("图片未确认"));
+        assertTrue(saved.get("reason").toString().contains("低于本次自动通过门槛"));assertTrue(saved.get("reason").toString().contains("图片未确认"));
     }
     @Test void technicalFailureDoesNotInventImageOrConfidenceProblems() {
         long pid=product();ai.finish(processing("PRODUCT",pid),new DeepSeekReviewer.Verdict("ERROR",null,"AI分析失败：模型返回空内容（已重试一次）",false));
@@ -88,10 +88,11 @@ class AiReviewWorkflowTest {
         assertEquals("ERROR",saved.get("decision"));assertNull(saved.get("confidence"));
         assertFalse(saved.get("reason").toString().contains("置信度"));assertFalse(saved.get("reason").toString().contains("图片未确认"));
     }
-    @Test void ninetyPercentPolicyStillRequiresPositiveDecisionAndImage() {
-        when(reviewer.threshold()).thenReturn(.90);
-        long qualified=product();ai.finish(processing("PRODUCT",qualified),approve(.93,true));assertEquals("APPROVED",productStatus(qualified));
-        long uncertain=product();ai.finish(processing("PRODUCT",uncertain),approve(.89,true));assertEquals("PENDING",productStatus(uncertain));
+    @Test void eightyFivePercentPolicyStillRequiresPositiveDecisionAndImage() {
+        when(reviewer.threshold()).thenReturn(.85);
+        long qualified=product();ai.finish(processing("PRODUCT",qualified),approve(.85,true));assertEquals("APPROVED",productStatus(qualified));
+        long uncertain=product();ai.finish(processing("PRODUCT",uncertain),approve(.84,true));assertEquals("PENDING",productStatus(uncertain));
+        assertTrue(job("PRODUCT",uncertain).get("reason").toString().contains("84.0%低于本次自动通过门槛85.0%"));
         long unread=product();ai.finish(processing("PRODUCT",unread),approve(.99,false));assertEquals("PENDING",productStatus(unread));
     }
     @Test void legacyTechnicalFailureIsNormalizedForDisplayWithoutRewritingAudit() {
