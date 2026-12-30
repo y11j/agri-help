@@ -14,7 +14,7 @@ import { chatState, sendChat } from '../chat.js';
 import { cityName } from '../regions.js';
 
 const props = defineProps({
-  page: String, embedded: Boolean, keyword: String, user: Object, context: Object, categories: Array, today: String, dateTime: Function
+  page: String, embedded: Boolean, overlayOpen: Boolean, keyword: String, user: Object, context: Object, categories: Array, today: String, dateTime: Function
 });
 const emit = defineEmits(['chat', 'product', 'application', 'unread', 'farmer']);
 const scope = ref(props.page === 'demandReview' ? 'review' : props.context?.own ? 'mine' : 'public');
@@ -101,12 +101,13 @@ const productSearch = ref('');
 const productPickerOpen=ref(false), productSearchLoading=ref(false), productSearchError=ref('');
 const productPicker=ref(null),productPickerToggle=ref(null);
 function closeProductPickerOutside(event) {
+  if(props.overlayOpen)return;
   if(productPickerOpen.value && !productPicker.value?.contains(event.target) && !productPickerToggle.value?.contains(event.target))productPickerOpen.value=false;
 }
 const selectedProduct=ref(props.context?.product || null);
 let productSearchTimer, productSearchRequest=0;
 function chooseProduct(product){ selectedProduct.value=product; attachment.value=product.id; productPickerOpen.value=false; }
-function viewPickerProduct(product){ productPickerOpen.value=false; emit('product',product); }
+function viewPickerProduct(product){ emit('product',product); }
 function removeProduct(){ selectedProduct.value=null; attachment.value=''; }
 watch(productSearch,()=>{clearTimeout(productSearchTimer);productSearchTimer=setTimeout(()=>loadShareables(),250);});
 defineExpose({
@@ -347,23 +348,20 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
     <p v-if="error" class="market-error" role="alert">{{ error }}</p>
 
     <template v-if="page === 'demands' || page === 'demandReview' || scope === 'notification'">
-      <PageHeading v-if="!embedded" :hide-title="!!context?.own"
-        :title="scope === 'notification' ? '采购需求通知' : page === 'demandReview' ? '采购需求审核' : context?.own ? '我的需求' : '采购需求'">
-        <button v-if="scope === 'notification'" class="outline" @click="returnToInbox">返回收件箱</button>
-        <button v-if="page==='demands' || page==='demandReview'" type="button" class="outline" :disabled="busy" @click="action(() => listDemands())">刷新列表</button>
-        <button v-if="page === 'demands' && user?.role === 'BUYER'" class="primary" :disabled="busy" @click="newDemand">
-          {{ demandOpen && !demandForm.id ? '收起表单' : '＋ 发布采购需求' }}
-        </button>
+      <PageHeading v-if="!embedded && scope === 'notification'" title="采购需求通知">
+        <button class="outline" @click="returnToInbox">返回收件箱</button>
       </PageHeading>
-      <div v-else-if="user?.role === 'BUYER'" class="embedded-toolbar">
-        <button type="button" class="text-btn" :disabled="busy" @click="action(() => listDemands())">刷新列表</button>
-        <button class="outline" :disabled="busy" @click="newDemand">{{ demandOpen && !demandForm.id ? '收起表单' : '＋ 发布采购需求' }}</button>
+      <div v-if="page==='demands' || page==='demandReview'" class="demand-toolbar">
+        <div v-if="page === 'demands' && user?.role === 'BUYER'" class="subpage-tabs">
+          <button :class="{ selected: scope === 'public' }" @click="setScope('public')">公开需求</button>
+          <button :class="{ selected: scope === 'mine' }" @click="setScope('mine')">我的需求</button>
+        </div>
+        <div class="demand-toolbar-actions">
+          <button type="button" class="inbox-refresh" title="刷新列表" aria-label="刷新列表" :aria-busy="busy" :disabled="busy" @click="action(() => listDemands())"><HomeIcon name="refresh"/></button>
+          <button v-if="page === 'demands' && user?.role === 'BUYER'" type="button" class="primary" :disabled="busy" @click="newDemand">{{ demandOpen && !demandForm.id ? '收起表单' : '＋ 发布采购需求' }}</button>
+        </div>
       </div>
       <AiReviewPanel v-if="page==='demandReview'" kind="DEMAND" @changed="action(() => listDemands())"/>
-      <div v-if="page === 'demands' && user?.role === 'BUYER'" class="subpage-tabs">
-        <button :class="{ selected: scope === 'public' }" @click="setScope('public')">公开需求</button>
-        <button :class="{ selected: scope === 'mine' }" @click="setScope('mine')">我的需求</button>
-      </div>
       <form v-if="demandOpen" ref="demandEditor" class="subpage-panel demand-editor" @submit.prevent="submitDemand">
         <h2>{{ demandForm.id ? '修改采购需求' : '发布采购需求' }}</h2>
         <InfoTip label="需求审核规则" :text="demandForm.id ? '修改后重新审核，审核通过前不公开。' : '填写所需农产和收货地区，审核通过后农户可以联系你。'"/>
@@ -375,7 +373,7 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
           <label>数量<input v-model="demandForm.quantity" type="number" min="0.01" max="9999999999" step="0.01" required></label>
           <label>单位<input v-model="demandForm.unit" required maxlength="10"></label>
           <label>截止日期<input v-model="demandForm.deadline" type="date" :min="today" required></label>
-          <label>收货地区<RegionSelect v-model="demandForm.delivery_region" value-mode="path" required label="收货地区" placeholder="选择或搜索收货地区"/><InfoTip label="收货地区说明" text="选择省份或城市，具体地址可在私聊中确认。"/></label>
+          <label>收货地区<RegionSelect v-model="demandForm.delivery_region" value-mode="path" required label="收货地区" placeholder="选择或搜索收货地区"/></label>
         </div>
         <label>采购说明<textarea v-model="demandForm.description" required maxlength="1500" rows="3" placeholder="品种、规格及交货安排"></textarea></label>
         <div class="profile-form-actions"><button class="outline" type="button" :disabled="busy" @click="demandOpen = false">取消</button>
@@ -493,9 +491,9 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
               <p v-if="productSearchLoading" role="status">加载中…</p>
               <p v-else-if="productSearchError" role="alert">{{ productSearchError }} <button type="button" @click="loadShareables">重试</button></p>
               <div v-else-if="shareables.length" class="chat-product-results" aria-label="商品搜索结果">
-                <div v-for="product in shareables" :key="product.id" class="chat-product-option" role="group" :aria-label="product.name+'，商品'+product.id">
-                  <ProductIdentity :product="product" compact show-quantity show-number/>
-                  <div class="product-pick-actions"><button type="button" class="text-btn product-pick-action" :disabled="busy" :aria-label="'查看'+product.name+'详情'" @click="viewPickerProduct(product)">详情</button><button type="button" class="text-btn product-pick-action" :disabled="busy" :aria-label="'选择'+product.name+'，商品'+product.id" @click="chooseProduct(product)">选择</button></div>
+                <div v-for="product in shareables" :key="product.id" class="chat-product-option" role="group" :aria-label="product.name+'，商品'+product.id" @click="chooseProduct(product)">
+                  <button type="button" class="product-pick-select" :aria-label="'选择'+product.name+'，商品'+product.id" @click.stop="chooseProduct(product)"><ProductIdentity :product="product" compact show-quantity show-number/></button>
+                  <div class="product-pick-actions"><button type="button" class="text-btn product-pick-action" :disabled="busy" :aria-label="'查看'+product.name+'详情'" @click.stop="viewPickerProduct(product)">详情</button></div>
                 </div>
               </div>
               <p v-else role="status">{{ productSearch.trim() ? '没有匹配的商品' : '暂无可分享商品' }}</p>
@@ -557,6 +555,12 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
 
 <style scoped>
 .contact-unread-dot { width:7px; height:7px; border-radius:50%; background:#e65345; margin-left:auto; flex-shrink:0; }
+.demand-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; margin:0 0 16px; border-bottom:1px solid var(--line); }
+.workspace .demand-toolbar .subpage-tabs { min-width:0; margin:0; border:0; }
+.demand-toolbar-actions { display:flex; align-items:center; gap:10px; margin-left:auto; padding-bottom:5px; }
+.demand-toolbar-actions > button { height:44px; box-sizing:border-box; }
+.demand-toolbar-actions .inbox-refresh { width:44px; margin:0; }
+@media(max-width:480px) { .demand-toolbar { gap:6px; }.demand-toolbar-actions { gap:6px; }.demand-toolbar-actions > .primary { padding:8px 10px; font-size:12px; } }
 .inbox-toolbar { display:flex; align-items:center; gap:12px; margin-bottom:16px; border-bottom:1px solid var(--line); }
 .workspace .inbox-toolbar .subpage-tabs { flex:1; min-width:0; margin:0; border:0; }
 .inbox-refresh { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; padding:6px; margin-bottom:5px; border:1px solid var(--line); border-radius:4px; background:transparent; color:var(--green); }
