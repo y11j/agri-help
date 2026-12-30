@@ -10,6 +10,10 @@
 .workspace .chat-product-results { display:grid; gap:8px; min-height:0; max-height:260px; overflow:auto; }
 .workspace .chat-product-results > .chat-product-option { display:flex; align-items:center; gap:10px; min-width:0; width:100%; padding:8px 10px; text-align:left; border:1px solid var(--line); border-radius:3px; background:#f8faf5; }
 .workspace .chat-product-results .product-identity { flex:1; }
+.workspace .chat-product-option { cursor:pointer; }
+.workspace .chat-product-option:hover { border-color:#9fb48f; }
+.workspace .chat-product-option > .product-pick-select { flex:1; min-width:0; align-self:stretch; padding:0; border:0; background:transparent; text-align:left; }
+.product-pick-select:focus-visible { outline:2px solid #315b38; outline-offset:3px; }
 .product-pick-action { flex-shrink:0; color:#315b38; font-size:13px; }
 .product-pick-actions { display:flex; align-items:center; flex-shrink:0; gap:8px; }
 .product-pick-actions button { padding:4px 5px; border:0; background:transparent; }
