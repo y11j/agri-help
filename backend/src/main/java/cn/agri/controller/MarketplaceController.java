@@ -94,6 +94,11 @@ public class MarketplaceController {
         inbox.read(id(session.require(request), "id"), message);
     }
 
+    @PostMapping("/inbox/read-all")
+    public void readAll(HttpServletRequest request) {
+        inbox.readAll(id(session.require(request), "id"));
+    }
+
     @GetMapping("/chats")
     public Object chats(HttpServletRequest request) {
         return market.conversations(session.require(request));

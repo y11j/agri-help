@@ -8,6 +8,7 @@ import ReviewDialog from './ReviewDialog.vue';
 import AiReviewPanel from './AiReviewPanel.vue';
 import ProductIdentity from './ProductIdentity.vue';
 import ProductCard from './ProductCard.vue';
+import QuantityInput from './QuantityInput.vue';
 import HomeIcon from './HomeIcon.vue';
 import ExpiryBadge from './ExpiryBadge.vue';
 import { api } from '../api.js';
@@ -27,6 +28,9 @@ const inboxTotal = ref(0);
 const unreadOnly = ref(false);
 const inboxEntries = computed(() => unreadOnly.value ? entries.value.filter(item => !item.read_at) : entries.value);
 const thread = ref(null);
+let disposed=false,collectionRequest=0,farmerRequest=0,peersRequest=0;
+const notificationDemandId=ref(null);
+const collectionKey=()=>JSON.stringify([props.page,scope.value,props.keyword || props.context?.keyword || '',props.user?.id]);
 const notificationIcons = { CHAT: '☏', PRODUCT: '▱', DEMAND: '▤', APPLICATION: '▣' };
 
 const error = ref('');
@@ -119,23 +123,27 @@ function closeProductPickerOutside(event) {
   if(productPickerOpen.value && !productPicker.value?.contains(event.target) && !productPickerToggle.value?.contains(event.target))productPickerOpen.value=false;
 }
 const selectedProduct=ref(props.context?.product || null);
+const selectedProductUnavailable=ref(false);
 let productSearchTimer, productSearchRequest=0;
-function chooseProduct(product){ selectedProduct.value=product; attachment.value=product.id; productPickerOpen.value=false; }
+function chooseProduct(product){ selectedProduct.value=product;selectedProductUnavailable.value=false; attachment.value=product.id; productPickerOpen.value=false; }
 function viewPickerProduct(product){ emit('product',product); }
-function removeProduct(){ selectedProduct.value=null; attachment.value=''; }
+function removeProduct(){ selectedProduct.value=null;selectedProductUnavailable.value=false; attachment.value=''; }
 watch(productSearch,()=>{clearTimeout(productSearchTimer);productSearchTimer=setTimeout(()=>loadShareables(),250);});
 defineExpose({
+  refreshVisibleData,
   refreshDemands: () => action(() => listDemands()),
   navigationContext: () => ({ ...props.context, farmerTab:farmerTab.value, peer: peer.value, draft: chatBody.value, attachment: attachment.value, product:selectedProduct.value })
 });
 let refreshTimer;
 async function loadChatPeers() {
+  const request=++peersRequest,account=props.user?.id;
   const [list,unread]=await Promise.all([api('/chats'),api('/chats/unread')]);
+  if(disposed || request!==peersRequest || account!==props.user?.id)return;
   const counts=new Map(unread.peers.map(item=>[item.peer_id,item.unread]));
   peers.value=list.map(item=>({...item,unread:counts.get(item.id)||0}));
 }
 async function markDisplayedChatRead() {
-  if(props.page!=='chats' || document.hidden || !peer.value || !messages.value.length)return;
+  if(disposed || props.page!=='chats' || document.hidden || !peer.value || !messages.value.length)return;
   const selected=peer.value.id;
   await api('/chats/'+selected+'/read','POST',{through:messages.value.at(-1).id});
   window.dispatchEvent(new Event('chat-read'));
@@ -178,15 +186,17 @@ async function action(operation) {
 }
 
 async function listDemands(more = false) {
+  const request=++collectionRequest,key=collectionKey();
   const query = new URLSearchParams({ scope: scope.value, keyword: props.keyword || props.context?.keyword || '' });
   if (more) query.set('before', entries.value.at(-1).id);
   const result = await api('/demands?' + query);
+  if(disposed || request!==collectionRequest || key!==collectionKey())return;
   entries.value = more ? [...entries.value, ...result] : result;
   hasMore.value = result.length === 30;
 }
 
 watch(() => props.keyword, () => {
-  if (props.page === 'demands') action(() => listDemands());
+  if (props.page === 'demands') listDemands().catch(failure=>error.value=failure.message);
 });
 
 async function submitDemand() {
@@ -201,8 +211,8 @@ async function submitDemand() {
   });
 }
 
-function review(demand, result) {
-  if (!busy.value) reviewRequest.value = { demand, result };
+function review(demand, result, event) {
+  if (!busy.value) reviewRequest.value = { demand, result, anchor:event?.currentTarget.closest('.demand-review-note') };
 }
 async function submitReview(comment) {
   const { demand, result } = reviewRequest.value;
@@ -214,12 +224,22 @@ async function reviewCompleted() {
 }
 
 async function listInbox(more = false) {
+  const request=++collectionRequest,key=collectionKey();
   const query = more ? '?before=' + entries.value.at(-1).id : '';
   const result = await api('/inbox' + query);
+  if(disposed || request!==collectionRequest || key!==collectionKey())return;
   entries.value = more ? [...entries.value, ...result.items] : result.items;
   hasMore.value = result.items.length === 50;
   inboxTotal.value = result.unread;
   emit('unread', result.unread);
+}
+
+async function markAllInboxRead() {
+  await action(async()=>{
+    await api('/inbox/read-all','POST');
+    await listInbox();
+    window.dispatchEvent(new Event('inbox-read'));
+  });
 }
 
 async function openNotification(notification) {
@@ -235,6 +255,8 @@ async function openNotification(notification) {
     if (notification.kind === 'CHAT') emit('chat', { id: notification.target_id, name: notification.message.split(' 发来')[0] });
     if (notification.kind === 'APPLICATION') emit('application', notification.target_id);
     if (notification.kind === 'DEMAND') {
+      collectionRequest++;
+      notificationDemandId.value=notification.target_id;
       const demand = await api('/demands/' + notification.target_id);
       entries.value = [demand];
       hasMore.value = false;
@@ -247,7 +269,7 @@ async function loadMessages(before = null) {
   const selected = peer.value?.id;
   if (!selected) return;
   const result = await api('/chats/' + selected + (before ? '?before=' + before : ''));
-  if (selected !== peer.value?.id) return;
+  if (disposed || selected !== peer.value?.id) return;
   if (before || messages.value.length <= 50) older.value = result.length === 50;
   const merged = new Map(messages.value.map(message => [message.id, message]));
   for (const message of result) merged.set(message.id, message);
@@ -255,17 +277,29 @@ async function loadMessages(before = null) {
   await markDisplayedChatRead();
 }
 
-async function loadShareables() {
-  clearTimeout(productSearchTimer);
+async function loadShareables(options={}) {
+  const silent=options.silent===true;
+  if(!silent)clearTimeout(productSearchTimer);
   if(!peer.value)return;
-  const request=++productSearchRequest, peerId=peer.value.id;
-  productSearchLoading.value=true; productSearchError.value='';
+  const request=++productSearchRequest, peerId=peer.value.id,term=productSearch.value.trim(),selectedId=attachment.value;
+  const current=()=>!disposed && request===productSearchRequest && peerId===peer.value?.id && term===productSearch.value.trim();
+  if(!silent)productSearchLoading.value=true;
+  productSearchError.value='';
   try{
-    const result=await api('/chats/'+peerId+'/products?name='+encodeURIComponent(productSearch.value.trim()));
-    if(request!==productSearchRequest || peerId!==peer.value?.id)return;
+    const result=await api('/chats/'+peerId+'/products?name='+encodeURIComponent(term));
+    if(!current())return;
     shareables.value=result;
-    if(attachment.value && !selectedProduct.value)selectedProduct.value=result.find(p=>p.id===attachment.value)||null;
-  }catch(e){if(request===productSearchRequest){productSearchError.value=e.message;shareables.value=[];}}
+    if(selectedId && selectedId===attachment.value){
+      const match=result.find(p=>p.id===selectedId);
+      if(match){selectedProduct.value=match;selectedProductUnavailable.value=false;}
+      else {
+        try {
+          const detail=await api('/products/'+selectedId);
+          if(current() && selectedId===attachment.value){selectedProduct.value=detail;selectedProductUnavailable.value=detail.status!=='APPROVED' || Number(detail.quantity)<=0 || detail.supply_date<props.today;}
+        }catch(error){if(current() && selectedId===attachment.value && [403,404].includes(error.status))selectedProductUnavailable.value=true;}
+      }
+    }
+  }catch(e){if(current() && !silent){productSearchError.value=e.message;shareables.value=[];}}
   finally{if(request===productSearchRequest)productSearchLoading.value=false;}
 }
 
@@ -285,7 +319,7 @@ async function pickPeer(selected) {
 }
 
 async function send() {
-  if (busy.value || !peer.value || (!chatBody.value.trim() && !attachment.value)) return;
+  if (busy.value || !peer.value || (attachment.value && selectedProductUnavailable.value) || (!chatBody.value.trim() && !attachment.value)) return;
   await action(async () => {
     await sendChat(peer.value.id, {
       body: chatBody.value, product_id: attachment.value || null
@@ -306,8 +340,47 @@ async function post() {
     await api('/farmers/posts', 'POST', { body: postBody.value, images:postImages.value });
     postBody.value = '';
     postImages.value = [];
-    farmer.value = await api('/farmers/' + props.context.farmerId);
+    await loadFarmer();
   });
+}
+
+async function loadFarmer() {
+  const request=++farmerRequest,id=props.context?.farmerId;
+  const data=await api('/farmers/'+id);
+  if(!disposed && request===farmerRequest && id===props.context?.farmerId)farmer.value=data;
+}
+
+async function refreshCollection(inbox) {
+  const request=++collectionRequest,key=collectionKey(),pageSize=inbox?50:30,pages=Math.max(1,Math.ceil(entries.value.length/pageSize));
+  const items=[];
+  let cursor=null,lastSize=0,unread=0;
+  for(let page=0;page<pages;page++){
+    const query=inbox ? new URLSearchParams() : new URLSearchParams({scope:scope.value,keyword:props.keyword || props.context?.keyword || ''});
+    if(cursor)query.set('before',cursor);
+    const result=await api((inbox?'/inbox':'/demands')+'?'+query);
+    if(disposed || request!==collectionRequest || key!==collectionKey())return;
+    const batch=inbox?result.items:result;
+    if(page===0 && inbox)unread=result.unread;
+    items.push(...batch);lastSize=batch.length;
+    if(lastSize<pageSize)break;
+    cursor=batch.at(-1).id;
+  }
+  if(disposed || request!==collectionRequest || key!==collectionKey())return;
+  entries.value=[...new Map(items.map(item=>[item.id,item])).values()];hasMore.value=lastSize===pageSize;
+  if(inbox){inboxTotal.value=unread;emit('unread',unread);}
+}
+
+async function refreshVisibleData() {
+  if(busy.value || disposed)return;
+  if(scope.value==='notification'){
+    const id=notificationDemandId.value || entries.value[0]?.id,request=++collectionRequest;
+    if(!id)return;
+    try{const data=await api('/demands/'+id);if(!disposed && request===collectionRequest && scope.value==='notification'){entries.value=[data];if(error.value==='该采购需求已关闭或失效。')error.value='';}}
+    catch(failure){if(!disposed && request===collectionRequest && [403,404].includes(failure.status)){entries.value=[];error.value='该采购需求已关闭或失效。';}}
+  }else if(['demands','demandReview'].includes(props.page))await refreshCollection(false);
+  else if(props.page==='inbox')await refreshCollection(true);
+  else if(props.page==='farmer')await loadFarmer();
+  else if(props.page==='chats')await Promise.all([loadChatPeers(),peer.value?loadShareables({silent:true}):Promise.resolve(),peer.value?loadMessages():Promise.resolve()]);
 }
 
 onMounted(async () => {
@@ -318,7 +391,7 @@ onMounted(async () => {
   await action(async () => {
     if (['demands', 'demandReview'].includes(props.page)) await listDemands();
     if (props.page === 'inbox') await listInbox();
-    if (props.page === 'farmer') farmer.value = await api('/farmers/' + props.context.farmerId);
+    if (props.page === 'farmer') await loadFarmer();
     if (props.page === 'chats') {
       await loadChatPeers();
       const existing = peers.value.find(item => item.id === peer.value?.id);
@@ -332,6 +405,7 @@ onMounted(async () => {
   }
 });
 onUnmounted(() => {
+  disposed=true;collectionRequest++;farmerRequest++;
   document.removeEventListener('visibilitychange',chatVisibilityChanged);
   document.removeEventListener('pointerdown',closeProductPickerOutside,true);
   clearTimeout(productSearchTimer);
@@ -359,7 +433,7 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
       <PageHeading v-if="!embedded && scope === 'notification'" title="采购需求通知">
         <button class="outline" @click="returnToInbox">返回收件箱</button>
       </PageHeading>
-      <div v-if="!embedded && (page==='demands' || page==='demandReview')" class="demand-toolbar">
+      <div v-if="!embedded && page==='demands'" class="demand-toolbar">
         <div class="demand-toolbar-actions">
           <button type="button" class="inbox-refresh" title="刷新列表" aria-label="刷新列表" :aria-busy="busy" :disabled="busy" @click="action(() => listDemands())"><HomeIcon name="refresh"/></button>
           <button v-if="!embedded && context?.own && page === 'demands' && user?.role === 'BUYER'" type="button" class="primary" :disabled="busy" @click="newDemand">{{ demandOpen && !demandForm.id ? '收起表单' : '＋ 发布采购需求' }}</button>
@@ -374,7 +448,7 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
           <label>类别<select v-model="demandForm.category_id" required>
             <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}</option>
           </select></label>
-          <label>数量<input v-model="demandForm.quantity" type="number" min="0.01" max="9999999999" step="0.01" required></label>
+          <label>数量<QuantityInput v-model="demandForm.quantity" aria-label="数量" required/></label>
           <label>单位<input v-model="demandForm.unit" required maxlength="10"></label>
           <label>截止日期<input v-model="demandForm.deadline" type="date" :min="today" required></label>
           <label>收货地区<RegionSelect v-model="demandForm.delivery_region" value-mode="path" required label="收货地区" placeholder="选择或搜索收货地区"/></label>
@@ -413,12 +487,10 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
             <strong>审核意见</strong><p class="preserve">{{ demand.review_comment }}</p>
           </div>
           <div v-if="user?.role === 'ADMIN' && demand.status === 'PENDING'" class="demand-review-note">
-            <div v-if="reviewRequest?.demand.id!==demand.id" class="actions">
-              <button class="primary" :disabled="busy" @click="review(demand, 'APPROVED')">审核通过</button>
-              <button class="outline" :disabled="busy" @click="review(demand, 'REJECTED')">驳回</button>
+            <div class="actions">
+              <button class="primary" :disabled="busy" @click="review(demand, 'APPROVED',$event)">审核通过</button>
+              <button class="outline" :disabled="busy" @click="review(demand, 'REJECTED',$event)">驳回</button>
             </div>
-            <ReviewDialog v-if="reviewRequest?.demand.id===demand.id" :key="demand.id+reviewRequest.result" inline :result="reviewRequest.result" :subject="demand.name"
-              :submit="submitReview" @cancel="reviewRequest=null" @complete="reviewCompleted"/>
           </div>
         </article>
       </div>
@@ -434,6 +506,7 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
           <button :class="{ selected: unreadOnly }" @click="unreadOnly = true">未读 <small>{{ inboxTotal }}</small></button>
         </div>
         <button type="button" class="inbox-refresh" title="刷新通知" aria-label="刷新通知" :aria-busy="busy" :disabled="busy" @click="action(listInbox)"><HomeIcon name="refresh"/></button>
+        <button type="button" class="inbox-read-all" :disabled="busy || !inboxTotal" @click="markAllInboxRead">一键已读</button>
         </div>
         <button v-for="notification in inboxEntries" :key="notification.id" class="inbox-row"
           :class="{ unread: !notification.read_at }" :disabled="busy" @click="openNotification(notification)">
@@ -506,9 +579,10 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
               </div>
               <p v-else role="status">{{ productSearch.trim() ? '没有匹配的商品' : '暂无可分享商品' }}</p>
             </div>
-            <div v-if="attachment && selectedProduct" class="chat-selected-product"><ProductIdentity :product="selectedProduct" compact show-quantity show-number/><button type="button" :disabled="busy" aria-label="移除已选商品" @click="removeProduct">×</button></div>
+            <div v-if="attachment && selectedProduct" class="chat-selected-product"><ProductIdentity :product="selectedProduct" compact :show-quantity="!selectedProductUnavailable" show-number/><button type="button" :disabled="busy" aria-label="移除已选商品" @click="removeProduct">×</button></div>
+            <p v-if="attachment && selectedProductUnavailable" class="product-live-notice" role="alert">已选商品已下架、售罄或失效，请移除或更换商品后发送。</p>
             <textarea v-model="chatBody" aria-label="消息" placeholder="输入消息，聊聊供货与采购细节…" maxlength="1000" rows="3" @keydown="composerKeydown"></textarea>
-            <div class="chat-composer-bottom"><InfoTip label="发送快捷键" text="Ctrl 或 Cmd + Enter 发送。"/><span class="chat-character-count">{{ chatBody.length }} / 1000</span><button class="primary chat-send-button" :disabled="busy || chatState.status !== 'online' || (!chatBody.trim() && !attachment)">发送<HomeIcon name="send"/></button></div>
+            <div class="chat-composer-bottom"><InfoTip label="发送快捷键" text="Ctrl 或 Cmd + Enter 发送。"/><span class="chat-character-count">{{ chatBody.length }} / 1000</span><button class="primary chat-send-button" :disabled="busy || (attachment && selectedProductUnavailable) || chatState.status !== 'online' || (!chatBody.trim() && !attachment)">发送<HomeIcon name="send"/></button></div>
           </form>
         </section>
         <div v-else class="chat-empty"><span class="chat-empty-icon"><HomeIcon name="chat"/></span><h2>选择一个会话</h2></div>
@@ -567,6 +641,9 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
           <div v-if="!farmer.posts.length" class="subpage-empty"><strong>暂无农场动态</strong></div>
         </section>
     </template>
+    <ReviewDialog v-if="reviewRequest" :key="reviewRequest.demand.id+reviewRequest.result" :result="reviewRequest.result" :subject="reviewRequest.demand.name"
+      :anchor="reviewRequest.anchor" placement="overlap"
+      :submit="submitReview" @cancel="reviewRequest=null" @complete="reviewCompleted"/>
   </section>
 </template>
 
@@ -606,6 +683,7 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
 .inbox-refresh { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; padding:6px; margin-bottom:5px; border:1px solid var(--line); border-radius:4px; background:transparent; color:var(--green); }
 .inbox-refresh:hover { background:#edf3e7; }
 .inbox-refresh .home-icon { width:18px; height:18px; }
+.inbox-read-all { flex-shrink:0; height:34px; padding:5px 12px; margin-bottom:5px; border:1px solid var(--line); border-radius:4px; background:transparent; color:var(--green); font-size:12px; white-space:nowrap; }
 .post-editor-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:16px; }
 .post-editor-actions > button.primary { margin-left:auto; }
 .post-upload-label { position:relative; display:inline-flex; align-items:center; overflow:hidden; margin:0; padding:8px 14px; border:1px solid #cedcc5; border-radius:3px; color:#315b38; cursor:pointer; }

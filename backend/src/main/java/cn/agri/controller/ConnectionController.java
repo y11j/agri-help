@@ -37,6 +37,6 @@ public class ConnectionController {
 
     @PostMapping("/applications/{id}/status")
     public void status(@PathVariable long id, @RequestBody Map<String, Object> m, HttpServletRequest r) {
-        connections.status(session.require(r), id, text(m, "status", 20));
+        connections.status(session.require(r), id, text(m, "status", 20), Objects.toString(m.get("rejection_reason"),""));
     }
 }

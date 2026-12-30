@@ -43,7 +43,7 @@ class WorkflowTest {
  @Test void orderIdentityRemainsStableAfterProductChanges()throws Exception{
   Map<String,Object> p=product();long pid=create(p);review(pid,"APPROVED");
   long aid=((Number)json.readValue(mvc.perform(post("/api/products/"+pid+"/applications").session(bs).contentType("application/json")
-    .content(json.writeValueAsString(params("quantity",10,"note","快照测试","phone","13800138000"))))
+    .content(json.writeValueAsString(params("quantity",10,"note","快照测试","phone","13800138000","recipient_name","张三","shipping_address","湖南省长沙市岳麓区测试路1号"))))
     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),Map.class).get("id")).longValue();
   db.update("UPDATE products SET name='修改后的名称',price=99,unit='箱',origin='修改后的产地',image='/demo/grain.svg' WHERE id=?",pid);
   db.update("UPDATE users SET name='改名农户' WHERE id=?",farmer.get("id"));
@@ -86,7 +86,7 @@ class WorkflowTest {
  Map<String,Object> product(){return params("name","测试农产品"+UUID.randomUUID().toString().substring(0,8),"category_id",1,"origin","湖南长沙","quantity",100,"price",2.5,"unit","斤","supply_start",LocalDate.now().toString(),"supply_date",LocalDate.now().plusDays(10).toString(),"image","/demo/fruit.svg","reason","集中上市，寻找渠道","phone","13800138000");}
  long create(Map<String,Object> p)throws Exception{return ((Number)json.readValue(mvc.perform(post("/api/products").session(fs).contentType("application/json").content(json.writeValueAsString(p))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),Map.class).get("id")).longValue();}
  void review(long pid,String result)throws Exception{mvc.perform(post("/api/products/"+pid+"/review").session(as).contentType("application/json").content(json.writeValueAsString(params("result",result,"comment","测试审核意见")))).andExpect(status().isOk());}
- void transition(long aid,MockHttpSession session,String status,int expected)throws Exception{mvc.perform(post("/api/applications/"+aid+"/status").session(session).contentType("application/json").content(json.writeValueAsString(params("status",status)))).andExpect(status().is(expected));}
+ void transition(long aid,MockHttpSession session,String status,int expected)throws Exception{var input=params("status",status);if(status.equals("REJECTED"))input.put("rejection_reason","暂时无法安排供货");mvc.perform(post("/api/applications/"+aid+"/status").session(session).contentType("application/json").content(json.writeValueAsString(input))).andExpect(status().is(expected));}
  @Test void avatarUploadPersistsForAllRolesAndAppearsInPublicProfilesAndChats()throws Exception{
   byte[] png=Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=");
   List<String> uploaded=new ArrayList<>();
@@ -153,7 +153,7 @@ class WorkflowTest {
   mvc.perform(post("/api/products/"+pid+"/review").session(bs).contentType("application/json").content("{\"result\":\"APPROVED\",\"comment\":\"越权审核\"}")).andExpect(status().isForbidden());review(pid,"APPROVED");
   mvc.perform(get("/api/products").param("name",p.get("name").toString()).param("origin","长沙").param("category_id","1").param("min_price","2").param("max_price","3").param("since",LocalDate.now().toString())).andExpect(jsonPath("$.total").value(1));
   mvc.perform(get("/api/products?page=abc")).andExpect(status().isBadRequest());
-  String input=json.writeValueAsString(params("quantity",20,"note","食堂采购","phone","13800138000"));
+  String input=json.writeValueAsString(params("quantity",20,"note","食堂采购","phone","13800138000","recipient_name","张三","shipping_address","湖南省长沙市岳麓区测试路1号"));
   long aid=((Number)json.readValue(mvc.perform(post("/api/products/"+pid+"/applications").session(bs).contentType("application/json").content(input)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),Map.class).get("id")).longValue();
   mvc.perform(post("/api/products/"+pid+"/applications").session(bs).contentType("application/json").content(input)).andExpect(status().isBadRequest());
   mvc.perform(put("/api/products/"+pid).session(fs).contentType("application/json").content(json.writeValueAsString(p))).andExpect(status().isBadRequest());
@@ -182,7 +182,7 @@ class WorkflowTest {
   Map<String,Object> missing=product();missing.remove("image");mvc.perform(post("/api/products").session(fs).contentType("application/json").content(json.writeValueAsString(missing))).andExpect(status().isBadRequest());missing=product();missing.put("supply_start",LocalDate.now().plusDays(20).toString());mvc.perform(post("/api/products").session(fs).contentType("application/json").content(json.writeValueAsString(missing))).andExpect(status().isBadRequest());
   String group="分页测试"+UUID.randomUUID().toString().substring(0,7);long pid=0;for(int i=0;i<11;i++){Map<String,Object> p=product();p.put("name",group+i);pid=create(p);}
   mvc.perform(get("/api/products").session(fs).param("scope","mine").param("name",group).param("page","1")).andExpect(jsonPath("$.total").value(11)).andExpect(jsonPath("$.items.length()").value(9));mvc.perform(get("/api/products").session(fs).param("scope","mine").param("name",group).param("page","2")).andExpect(jsonPath("$.items.length()").value(2));
-  review(pid,"APPROVED");String input=json.writeValueAsString(params("quantity",10,"note","取消与拒绝流程测试","phone","13800138000"));
+  review(pid,"APPROVED");String input=json.writeValueAsString(params("quantity",10,"note","取消与拒绝流程测试","phone","13800138000","recipient_name","张三","shipping_address","湖南省长沙市岳麓区测试路1号"));
   long aid=((Number)json.readValue(mvc.perform(post("/api/products/"+pid+"/applications").session(bs).contentType("application/json").content(input)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),Map.class).get("id")).longValue();transition(aid,bs,"CANCELLED",200);transition(aid,fs,"ACCEPTED",400);
   long second=((Number)json.readValue(mvc.perform(post("/api/products/"+pid+"/applications").session(bs).contentType("application/json").content(input)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),Map.class).get("id")).longValue();transition(second,fs,"REJECTED",200);transition(second,bs,"COMPLETED",400);
   mvc.perform(put("/api/admin/users/"+other.get("id")).session(as).contentType("application/json").content("{\"name\":\"管理员修改资料\",\"phone\":\"13900139001\"}")).andExpect(status().isOk());assertEquals("管理员修改资料",users.findById(params("id",other.get("id"))).get("name"));mvc.perform(get("/api/admin/stats").session(as)).andExpect(status().isOk()).andExpect(jsonPath("$.byCategory.length()").value(5));
@@ -251,7 +251,7 @@ class WorkflowTest {
 
  long applyQuantity(long pid, MockHttpSession session, Object quantity, int expected) throws Exception {
   var response = mvc.perform(post("/api/products/"+pid+"/applications").session(session).contentType("application/json")
-    .content(json.writeValueAsString(params("quantity",quantity,"note","库存测试","phone","13800138000")))).andExpect(status().is(expected)).andReturn().getResponse();
+    .content(json.writeValueAsString(params("quantity",quantity,"note","库存测试","phone","13800138000","recipient_name","张三","shipping_address","湖南省长沙市岳麓区测试路1号")))).andExpect(status().is(expected)).andReturn().getResponse();
   return expected == 200 ? ((Number)json.readValue(response.getContentAsString(),Map.class).get("id")).longValue() : 0;
  }
  void sale(long pid, MockHttpSession session, Object quantity, int expected) throws Exception {
@@ -372,6 +372,68 @@ class WorkflowTest {
   stock(first,"100","PENDING");
  }
 
+ @Test void allInboxReadIsAuthenticatedScopedAndExcludesPrivateChat() throws Exception {
+  mvc.perform(post("/api/inbox/read-all")).andExpect(status().isUnauthorized());
+  for(int i=0;i<55;i++)db.update("INSERT INTO marketplace_inbox(recipient_id,kind,target_id,message) VALUES (?,'PRODUCT',1,'未读通知')",farmer.get("id"));
+  db.update("INSERT INTO marketplace_inbox(recipient_id,kind,target_id,message,read_at) VALUES (?,'PRODUCT',1,'已读通知','2020-01-01 00:00:00')",farmer.get("id"));
+  db.update("INSERT INTO marketplace_inbox(recipient_id,kind,target_id,message) VALUES (?,'CHAT',1,'历史私聊通知')",farmer.get("id"));
+  for(var actor:List.of(buyer,admin))db.update("INSERT INTO marketplace_inbox(recipient_id,kind,target_id,message) VALUES (?,'APPLICATION',1,'他人的通知')",actor.get("id"));
+  mvc.perform(get("/api/inbox").session(fs)).andExpect(jsonPath("$.items.length()").value(50)).andExpect(jsonPath("$.unread").value(55));
+  mvc.perform(post("/api/inbox/read-all").session(fs)).andExpect(status().isOk());
+  mvc.perform(post("/api/inbox/read-all").session(fs)).andExpect(status().isOk());
+  mvc.perform(get("/api/inbox").session(fs)).andExpect(jsonPath("$.unread").value(0)).andExpect(jsonPath("$.items[0].read_at").isNotEmpty());
+  assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM marketplace_inbox WHERE recipient_id=? AND kind<>'CHAT' AND read_at IS NULL",Integer.class,farmer.get("id")));
+  assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM marketplace_inbox WHERE recipient_id=? AND kind='CHAT' AND read_at IS NULL",Integer.class,farmer.get("id")));
+  assertEquals("2020-01-01 00:00:00",db.queryForObject("SELECT DATE_FORMAT(read_at,'%Y-%m-%d %H:%i:%s') FROM marketplace_inbox WHERE recipient_id=? AND message='已读通知'",String.class,farmer.get("id")));
+  mvc.perform(get("/api/inbox").session(bs)).andExpect(jsonPath("$.unread").value(1));
+  mvc.perform(get("/api/inbox").session(as)).andExpect(jsonPath("$.unread").value(1));
+  mvc.perform(post("/api/inbox/read-all").session(bs)).andExpect(status().isOk());
+  mvc.perform(post("/api/inbox/read-all").session(as)).andExpect(status().isOk());
+  mvc.perform(get("/api/inbox").session(bs)).andExpect(jsonPath("$.unread").value(0));
+  mvc.perform(get("/api/inbox").session(as)).andExpect(jsonPath("$.unread").value(0));
+ }
+ @Test void applicationsRequireAndPersistPrivateShippingDetails() throws Exception {
+  long pid=create(product());review(pid,"APPROVED");
+  var input=params("quantity",10,"note","收货信息测试","phone","13800138000","recipient_name"," 张三 ","shipping_address"," 湖南省长沙市岳麓区测试路1号 ");
+  for(String field:List.of("recipient_name","shipping_address")){
+   var missing=new LinkedHashMap<>(input);missing.remove(field);
+   mvc.perform(post("/api/products/"+pid+"/applications").session(bs).contentType("application/json").content(json.writeValueAsString(missing))).andExpect(status().isBadRequest());
+   for(String invalid:List.of("  ","字".repeat(field.equals("recipient_name")?61:301))){
+    missing.put(field,invalid);
+    mvc.perform(post("/api/products/"+pid+"/applications").session(bs).contentType("application/json").content(json.writeValueAsString(missing))).andExpect(status().isBadRequest());
+   }
+  }
+  long aid=((Number)json.readValue(mvc.perform(post("/api/products/"+pid+"/applications").session(bs).contentType("application/json").content(json.writeValueAsString(input)))
+    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),Map.class).get("id")).longValue();
+  db.update("UPDATE users SET name='修改后的采购方' WHERE id=?",buyer.get("id"));
+  for(var session:List.of(bs,fs,as)){
+   mvc.perform(get("/api/applications/"+aid+"/progress").session(session)).andExpect(status().isOk())
+    .andExpect(jsonPath("$.order.recipient_name").value("张三")).andExpect(jsonPath("$.order.shipping_address").value("湖南省长沙市岳麓区测试路1号"));
+  }
+  mvc.perform(get("/api/applications/"+aid+"/progress").session(os)).andExpect(status().isForbidden());
+  mvc.perform(get("/api/applications").session(bs)).andExpect(jsonPath("$[0].shipping_address").value("湖南省长沙市岳麓区测试路1号"));
+  mvc.perform(get("/api/products/"+pid)).andExpect(jsonPath("$.shipping_address").doesNotExist());
+  db.update("UPDATE applications SET recipient_name='',shipping_address='' WHERE id=?",aid);sqlSession.clearCache();
+  mvc.perform(get("/api/applications/"+aid+"/progress").session(fs)).andExpect(status().isOk()).andExpect(jsonPath("$.order.shipping_address").value(""));
+ }
+ @Test void orderRejectionRequiresReasonAndIsVisibleToBothParties() throws Exception {
+  long pid=create(product());review(pid,"APPROVED");long aid=applyQuantity(pid,bs,10,200);
+  var input=params("status","REJECTED");
+  mvc.perform(post("/api/applications/"+aid+"/status").session(fs).contentType("application/json").content(json.writeValueAsString(input))).andExpect(status().isBadRequest());
+  for(String invalid:List.of("  ","字".repeat(501))){
+   input.put("rejection_reason",invalid);
+   mvc.perform(post("/api/applications/"+aid+"/status").session(fs).contentType("application/json").content(json.writeValueAsString(input))).andExpect(status().isBadRequest());
+  }
+  input.put("rejection_reason","  暂时无法安排运输  ");
+  mvc.perform(post("/api/applications/"+aid+"/status").session(os).contentType("application/json").content(json.writeValueAsString(input))).andExpect(status().isForbidden());
+  mvc.perform(get("/api/applications/"+aid+"/progress").session(bs)).andExpect(jsonPath("$.order.status").value("PENDING"));
+  mvc.perform(post("/api/applications/"+aid+"/status").session(fs).contentType("application/json").content(json.writeValueAsString(input))).andExpect(status().isOk());
+  for(var session:List.of(bs,fs))mvc.perform(get("/api/applications/"+aid+"/progress").session(session))
+   .andExpect(jsonPath("$.order.status").value("REJECTED")).andExpect(jsonPath("$.order.rejection_reason").value("暂时无法安排运输"));
+  mvc.perform(get("/api/applications").session(bs)).andExpect(jsonPath("$[0].rejection_reason").value("暂时无法安排运输"));
+  mvc.perform(post("/api/applications/"+aid+"/status").session(fs).contentType("application/json").content(json.writeValueAsString(input))).andExpect(status().isBadRequest());
+  stock(pid,"100","APPROVED");
+ }
  @Test void farmerTagsAreCataloguedAndVisibleOnPublicProfile() throws Exception {
   mvc.perform(get("/api/farmer-tags")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(5));
   var input=params("name","农户","phone","13800138000","tags","土豆,西红柿,土豆","city_code","110100");
@@ -532,7 +594,7 @@ class WorkflowTest {
  }
  @Test void historicalOrderProgressNeverFabricatesOldEvents() throws Exception {
   long pid=create(product());review(pid,"APPROVED");
-  var old=params("product_id",pid,"buyer_id",id(buyer,"id"),"quantity",10,"note","历史申请","phone","13800138000");applications.insert(old);
+  var old=params("product_id",pid,"buyer_id",id(buyer,"id"),"quantity",10,"note","历史申请","phone","13800138000","recipient_name","","shipping_address","");applications.insert(old);
   long aid=id(old,"id");applications.updateStatus(params("id",aid,"status","ACCEPTED"));
   mvc.perform(get("/api/applications/"+aid+"/progress").session(bs)).andExpect(jsonPath("$.legacy_history").value(true))
     .andExpect(jsonPath("$.events.length()").value(0)).andExpect(jsonPath("$.order.created_at").isNotEmpty())

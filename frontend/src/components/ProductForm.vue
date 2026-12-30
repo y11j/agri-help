@@ -2,7 +2,8 @@
 import RegionSelect from './RegionSelect.vue';
 import InfoTip from './InfoTip.vue';
 import PriceHint from './PriceHint.vue';
-defineProps({ form:Object, categories:Array, today:String, busy:Boolean, uploading:Boolean });
+import QuantityInput from './QuantityInput.vue';
+defineProps({ form:Object, categories:Array, today:String, busy:Boolean, blocked:Boolean, uploading:Boolean });
 defineEmits(['save','upload','cancel']);
 </script>
 <template>
@@ -21,7 +22,7 @@ defineEmits(['save','upload','cancel']);
     <fieldset>
       <legend>供应与价格<InfoTip label="供应规则" text="未来开始的供应审核后按预售展示；按箱、件供货时，请在产品说明中填写包装规格。"/></legend>
       <div class="form-grid">
-        <label>供应数量<input v-model="form.quantity" required type="number" min="0.01" max="9999999999" step="0.01"></label>
+        <label>供应数量<QuantityInput v-model="form.quantity" required aria-label="供应数量"/></label>
         <label>计量单位<input v-model="form.unit" required maxlength="10" list="product-unit-options" placeholder="斤 / 公斤 / 吨 / 箱"><datalist id="product-unit-options"><option v-for="unit in ['斤','公斤','吨','件','箱']" :key="unit" :value="unit"/></datalist></label>
         <label class="product-full-field">预期单价（元 / {{ form.unit || '单位' }}）<input v-model="form.price" required type="number" min="0" max="9999999999" step="0.01"><PriceHint :name="form.name" :unit="form.unit" :product-id="form.id"/></label>
         <label>供应开始日期<input v-model="form.supply_start" type="date" :max="form.supply_date" required></label>
@@ -33,7 +34,7 @@ defineEmits(['save','upload','cancel']);
       <label>产品说明<textarea v-model="form.reason" required maxlength="1500" rows="4" placeholder="品质、规格、包装及提货安排"></textarea><small class="muted product-word-count">{{ (form.reason || '').length }} / 1500</small></label>
       <label>联系电话<input v-model="form.phone" required maxlength="30" autocomplete="tel"></label>
     </fieldset>
-    <div class="product-form-actions"><InfoTip label="审核规则" :text="form.id ? '修改后重新审核，通过前不公开。' : '提交后需审核，通过后公开。'"/><button type="button" class="outline" :disabled="busy || uploading" @click="$emit('cancel')">取消</button><button class="primary" :disabled="busy || uploading">{{ uploading ? '图片上传中…' : busy ? '正在提交…' : form.id ? '保存并重新提交审核' : '提交审核' }}</button></div>
+    <div class="product-form-actions"><InfoTip label="审核规则" :text="form.id ? '修改后重新审核，通过前不公开。' : '提交后需审核，通过后公开。'"/><button type="button" class="outline" :disabled="busy || uploading" @click="$emit('cancel')">取消</button><button class="primary" :disabled="busy || uploading || blocked">{{ uploading ? '图片上传中…' : busy ? '正在提交…' : form.id ? '保存并重新提交审核' : '提交审核' }}</button></div>
   </form>
 </template>
 <style scoped>

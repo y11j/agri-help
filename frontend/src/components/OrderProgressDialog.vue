@@ -1,4 +1,5 @@
 <script setup>
+import OrderShipping from './OrderShipping.vue';
 import InfoTip from './InfoTip.vue';
 import ProductIdentity from './ProductIdentity.vue';
 import { computed } from 'vue';
@@ -43,6 +44,8 @@ const rows = computed(() => {
       <div><ProductIdentity :product="order" show-number/><p>订单 #{{ order.id }} · {{ order.quantity }} {{ order.unit }}</p></div>
       <span class="status-pill" :data-state="state(order.status)">{{ applicationName(order.status) }}</span>
     </div>
+    <OrderShipping :order="order"/>
+    <p v-if="order.status==='REJECTED'" class="order-rejection preserve"><strong>拒绝理由：</strong>{{ order.rejection_reason || '历史订单未记录拒绝理由' }}</p>
     <p v-if="progress.legacy_history" class="order-history-notice">此订单部分操作发生在进度记录启用前，缺失时间不作补填。</p>
     <ol class="order-timeline" aria-label="订单操作时间线" aria-live="polite">
       <li v-for="row in rows" :key="row.key" :class="row.kind" :aria-current="row.kind === 'current' ? 'step' : undefined">

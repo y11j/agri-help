@@ -1,8 +1,9 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, inject } from 'vue';
 import { expiryNotice } from '../deadlines.js';
 const props=defineProps({end:String,start:String,status:String,kind:{type:String,default:'supply'},today:String});
-const notice=computed(()=>expiryNotice(props.end,{start:props.start,status:props.status,kind:props.kind,today:props.today}));
+const currentDate=inject('currentDate',()=>undefined);
+const notice=computed(()=>expiryNotice(props.end,{start:props.start,status:props.status,kind:props.kind,today:props.today || currentDate()}));
 </script>
 <template><span v-if="notice" class="expiry-badge" :class="notice.tone">{{ notice.text }}</span></template>
 <style scoped>

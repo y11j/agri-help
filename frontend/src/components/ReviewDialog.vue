@@ -1,17 +1,43 @@
 <script setup>
-import { computed, onMounted, ref, useId } from 'vue';
+import { computed, onMounted, onUnmounted, ref, useId } from 'vue';
 
-const props = defineProps({ inline: Boolean, result: String, subject: String, submit: Function, initialComment: { type: String, default: '' } });
+const props = defineProps({ result: String, subject: String, submit: Function, anchor:Object, title:String, confirmLabel:String, placeholder:String, commentLabel:{type:String,default:'审核意见'}, placement:{type:String,default:'below'}, initialComment: { type: String, default: '' } });
 const titleId=useId();
 const emit = defineEmits(['cancel', 'complete']);
 const dialog = ref(null), comment = ref(props.initialComment), busy = ref(false), error = ref('');
 const rejecting = computed(() => props.result === 'REJECTED');
-onMounted(() => { if(props.inline){dialog.value.scrollIntoView({block:'nearest'});dialog.value.querySelector('textarea')?.focus({preventScroll:true});}else dialog.value.showModal(); });
+let resizeObserver;
+function positionPanel() {
+  if(!props.anchor?.isConnected || !dialog.value)return;
+  const panel=dialog.value, anchor=props.anchor.getBoundingClientRect(), padding=12;
+  const width=Math.min(anchor.width,document.documentElement.clientWidth-padding*2);
+  panel.style.width=width+'px';
+  const bounds=panel.getBoundingClientRect();
+  const left=Math.max(padding,Math.min(anchor.left,document.documentElement.clientWidth-width-padding));
+  let top=props.placement==='overlap' ? anchor.top : anchor.bottom+8;
+  if(top+bounds.height>window.innerHeight-padding && anchor.top>=bounds.height+padding+8)top=anchor.top-bounds.height-8;
+  top=Math.max(padding,Math.min(top,window.innerHeight-bounds.height-padding));
+  panel.style.left=left+'px';panel.style.top=top+'px';
+}
+onMounted(() => {
+  dialog.value.showModal();
+  if(props.anchor){
+    positionPanel();dialog.value.querySelector('textarea')?.focus({preventScroll:true});
+    resizeObserver=new ResizeObserver(positionPanel);resizeObserver.observe(dialog.value);resizeObserver.observe(props.anchor);
+    window.addEventListener('scroll',positionPanel,true);window.addEventListener('resize',positionPanel);
+  }
+});
+onUnmounted(()=>{resizeObserver?.disconnect();window.removeEventListener('scroll',positionPanel,true);window.removeEventListener('resize',positionPanel);});
+function outside(event) {
+  if(!props.anchor || event.target!==dialog.value)return;
+  const box=dialog.value.getBoundingClientRect();
+  if(event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom)cancel();
+}
 function cancel() { if (!busy.value) emit('cancel'); }
 async function confirm() {
   if (busy.value) return;
   const value = comment.value.trim();
-  if (rejecting.value && !value) { error.value = '请填写驳回原因'; return; }
+  if (rejecting.value && !value) { error.value = props.placeholder || '请填写驳回原因'; return; }
   busy.value = true; error.value = '';
   try { await props.submit(value); emit('complete'); }
   catch (failure) { error.value = failure.message; }
@@ -20,46 +46,46 @@ async function confirm() {
 </script>
 
 <template>
-  <Teleport to="body" :disabled="inline">
-    <component :is="inline ? 'section' : 'dialog'" ref="dialog" class="review-decision-dialog" :class="{'inline-review-decision':inline}" :aria-labelledby="titleId"
-      @cancel.prevent="cancel" @keydown.stop>
+  <Teleport to="body">
+    <dialog ref="dialog" class="review-decision-dialog" :class="{'anchored-review':anchor}" :aria-labelledby="titleId"
+      @cancel.prevent="cancel" @keydown.stop @click="outside">
       <form @submit.prevent="confirm" :aria-busy="busy">
-        <header><h2 :id="titleId">{{ rejecting ? '审核驳回' : '审核通过' }}</h2>
-          <button type="button" aria-label="关闭审核意见" :disabled="busy" @click="cancel">×</button></header>
+        <header><h2 :id="titleId">{{ title || (rejecting ? '审核驳回' : '审核通过') }}</h2>
+          <button type="button" :aria-label="'关闭'+commentLabel" :disabled="busy" @click="cancel">×</button></header>
         <p class="review-subject">{{ subject }}</p>
         <p v-if="initialComment" class="review-reference">已填入AI参考意见，请核实并编辑后提交。</p>
-        <label>审核意见{{ rejecting ? '（必填）' : '（选填）' }}
-          <textarea v-model="comment" :autofocus="!inline" :required="rejecting" :disabled="busy" maxlength="500" :rows="inline ? 2 : 4"
-            :placeholder="rejecting ? '请填写驳回原因' : '可填写审核意见'" @input="error = ''"></textarea>
+        <label>{{ commentLabel }}{{ rejecting ? '（必填）' : '（选填）' }}
+          <textarea v-model="comment" :autofocus="!anchor" :required="rejecting" :disabled="busy" maxlength="500" :rows="anchor ? 2 : 3"
+            :placeholder="placeholder || (rejecting ? '请填写驳回原因' : '可填写审核意见')" @input="error = ''"></textarea>
         </label>
         <p v-if="error" class="review-decision-error" role="alert">{{ error }}</p>
         <footer><button type="button" class="outline" :disabled="busy" @click="cancel">取消</button>
           <button type="submit" class="primary" :disabled="busy || (rejecting && !comment.trim())">
-            {{ busy ? '提交中…' : rejecting ? '确认驳回' : '确认通过' }}
+            {{ busy ? '提交中…' : confirmLabel || (rejecting ? '确认驳回' : '确认通过') }}
           </button></footer>
       </form>
-    </component>
+    </dialog>
   </Teleport>
 </template>
 
 <style scoped>
-.review-decision-dialog { width:min(480px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); margin:auto; padding:24px; border:1px solid #d9e2d0; border-radius:4px; background:#fffefa; color:#294832; box-shadow:0 20px 60px #17311e33; overflow:auto; }
-.review-decision-dialog::backdrop { background:#16372488; }
-.review-decision-dialog.inline-review-decision { width:100%; max-height:none; box-sizing:border-box; margin:12px 0 0; padding:14px; border-radius:6px; background:#f1f6eb; box-shadow:none; overflow:visible; }
-.inline-review-decision header { padding:0 0 10px; margin:0 0 10px; border-bottom:1px solid #d9e2d0; height:auto; background:transparent; }
-.inline-review-decision h2 { font-size:16px; }
-.inline-review-decision .review-subject { margin:0 0 10px; font-size:13px; }
-.inline-review-decision textarea { box-sizing:border-box; font:inherit; min-height:64px; }
-.inline-review-decision footer { margin:12px 0 0; padding:0; border:0; background:transparent; }
-.inline-review-decision footer button { min-height:36px; padding:7px 14px; font-size:13px; }
-header { display:flex; align-items:center; justify-content:space-between; gap:16px; }
-h2 { margin:0; font-size:23px; }
-header button { padding:0 8px; font-size:24px; border:0; background:transparent; }
-.review-subject { margin:14px 0 20px; overflow-wrap:anywhere; }
+.review-decision-dialog { box-sizing:border-box; width:min(440px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); margin:auto; padding:20px; border:1px solid #d9e2d0; border-radius:10px; background:#fffefa; color:#294832; box-shadow:0 16px 50px #17311e26; overflow:auto; }
+.review-decision-dialog::backdrop { background:#16372455; }
+.review-decision-dialog.anchored-review { position:fixed; inset:auto; margin:0; padding:14px; border-radius:6px; background:#f1f6eb; box-shadow:0 8px 24px #234b3626; }
+.anchored-review::backdrop { background:transparent; }
+.review-decision-dialog.anchored-review header { padding-bottom:10px; margin-bottom:10px; border-bottom:1px solid #d9e2d0; }
+.review-decision-dialog.anchored-review h2 { font-size:16px; }
+.anchored-review .review-subject { margin:0 0 10px; padding:0; background:transparent; }
+.review-decision-dialog.anchored-review textarea { min-height:64px; }
+.review-decision-dialog.anchored-review footer { margin-top:12px; }
+.review-decision-dialog header { display:flex; align-items:center; justify-content:space-between; gap:16px; height:auto; padding:0; margin:0; border:0; background:transparent; }
+.review-decision-dialog h2 { margin:0; font-size:18px; line-height:1.5; color:#234b36; }
+.review-decision-dialog header button { display:grid; place-items:center; flex-shrink:0; width:28px; height:28px; padding:0; font-size:22px; border:0; background:transparent; color:#78856f; }
+.review-subject { margin:12px 0 16px; padding:9px 12px; border-radius:5px; background:#edf3e5; font-size:13px; overflow-wrap:anywhere; }
 .review-reference { color:#6b786a; font-size:13px; }
 label { display:flex; flex-direction:column; gap:8px; margin:0; font-size:14px; }
-textarea { width:100%; padding:10px; border:1px solid #cdd9c0; border-radius:3px; background:white; color:inherit; resize:vertical; }
-footer { display:flex; justify-content:flex-end; gap:10px; margin-top:20px; }
-footer button { border-radius:3px; }
+.review-decision-dialog textarea { box-sizing:border-box; width:100%; min-height:82px; max-height:220px; padding:10px; border:1px solid #cdd9c0; border-radius:5px; background:white; font:inherit; color:inherit; resize:vertical; }
+.review-decision-dialog footer { display:flex; justify-content:flex-end; gap:10px; margin:16px 0 0; padding:0; border:0; background:transparent; }
+.review-decision-dialog footer button { min-height:36px; padding:7px 16px; border-radius:5px; font-size:13px; white-space:nowrap; }
 .review-decision-error { color:#ac3c35; margin:10px 0 0; }
 </style>

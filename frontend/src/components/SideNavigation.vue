@@ -23,7 +23,7 @@ function choose(page) {
       <button v-if="!user || user.role === 'FARMER'" :class="{ active: page === 'mine' }" @click="choose('mine')"><HomeIcon name="leaf"/>我的发布</button>
       <button v-if="!user || user.role === 'BUYER'" :class="{ active: page === 'ownDemands' }" @click="choose('ownDemands')"><HomeIcon name="orders"/>我的需求</button>
       <button :class="{ active: page === 'applications' }" @click="choose('applications')"><HomeIcon name="orders"/>交易订单</button>
-      <button :class="{ active: page === 'favorites' }" @click="choose('favorites')"><HomeIcon name="star"/>收藏关注</button>
+      <button v-if="user?.role === 'BUYER'" :class="{ active: page === 'favorites' }" @click="choose('favorites')"><HomeIcon name="star"/>收藏关注</button>
       <template v-if="user?.role === 'ADMIN'">
         <button :class="{ active: page === 'review' }" @click="choose('review')"><HomeIcon name="check"/>商品审核</button>
         <button :class="{ active: page === 'demandReview' }" @click="choose('demandReview')"><HomeIcon name="check"/>需求审核</button>

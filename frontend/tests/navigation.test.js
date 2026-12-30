@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildMarketQuery } from '../src/market-filters.js';
 import { createNavigation } from '../src/navigation.js';
+import { liveRefreshMethods } from '../src/live-refresh.js';
 
 function browserHistory() {
   const entries = [{ state: null, url: '/' }];
@@ -32,7 +33,7 @@ function app() {
     .replace(/^import .*;\r?$/gm, '')
     .replace(/components:\{[^\n]+\},/, 'components:{},')
     .replace('export default', 'return');
-  const options = new Function('api', 'createNavigation', 'buildMarketQuery', source)(async () => [], createNavigation, buildMarketQuery);
+  const options = new Function('api', 'createNavigation', 'buildMarketQuery', 'liveRefreshMethods', source)(async () => [], createNavigation, buildMarketQuery, liveRefreshMethods);
   const instance = { ...options.data(), $refs: {}, user: { id: 3, role: 'BUYER' } };
   for (const [name, method] of Object.entries(options.methods)) instance[name] = method.bind(instance);
   const browser = browserHistory();

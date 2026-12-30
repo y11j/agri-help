@@ -1,11 +1,12 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import UserAvatar from './UserAvatar.vue';
 import ExpiryBadge from './ExpiryBadge.vue';
 import InfoTip from './InfoTip.vue';
 const props=defineProps({detail:Object,user:Object,today:String,money:Function,statusName:Function});
 defineEmits(['farmer']);
 const imageFailed=ref(false),phoneVisible=ref(false);
+watch(()=>props.detail.image,()=>imageFailed.value=false);
 const phone=computed(()=>{
   const value=String(props.detail.phone || '');
   return phoneVisible.value || value.length<7 ? value : value.slice(0,3)+'****'+value.slice(-4);
@@ -37,7 +38,6 @@ const phone=computed(()=>{
         <details v-if="detail.reviews?.length" class="product-detail-reviews"><summary>审核记录（{{ detail.reviews.length }}）</summary>
           <div v-for="(review,index) in detail.reviews" :key="review.id ?? index"><strong>{{ statusName(review.result) }}</strong><span>{{ review.admin_name }}</span><p>{{ review.comment || '无补充意见' }}</p><time>{{ String(review.created_at || '').replace('T',' ').slice(0,19) }}</time></div>
         </details>
-        <slot name="review"/>
       </div>
     </div>
     <footer class="product-detail-footer"><div class="product-detail-favorite"><slot name="favorite"/></div><div class="product-detail-operations"><slot/></div></footer>

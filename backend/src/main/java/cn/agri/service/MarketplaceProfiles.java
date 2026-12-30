@@ -49,11 +49,14 @@ public class MarketplaceProfiles {
             "snapshot_name","VARCHAR(100) NULL", "snapshot_image","VARCHAR(200) NULL",
             "snapshot_origin","VARCHAR(120) NULL", "snapshot_unit","VARCHAR(10) NULL",
             "snapshot_price","DECIMAL(12,2) NULL", "snapshot_farmer","VARCHAR(60) NULL",
-            "snapshot_buyer","VARCHAR(60) NULL", "snapshot_version","INT NOT NULL DEFAULT 0");
+            "snapshot_buyer","VARCHAR(60) NULL", "snapshot_version","INT NOT NULL DEFAULT 0",
+            "recipient_name","VARCHAR(60) NOT NULL DEFAULT ''", "shipping_address","VARCHAR(300) NOT NULL DEFAULT ''");
         snapshotColumns.forEach((column,definition)->{
             Integer count=db.queryForObject("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='applications' AND COLUMN_NAME=?",Integer.class,column);
             if(count!=null && count==0) db.execute("ALTER TABLE applications ADD COLUMN "+column+" "+definition);
         });
+        Integer rejectionColumn=db.queryForObject("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='applications' AND COLUMN_NAME='rejection_reason'",Integer.class);
+        if(rejectionColumn!=null && rejectionColumn==0)db.execute("ALTER TABLE applications ADD COLUMN rejection_reason VARCHAR(500) NOT NULL DEFAULT ''");
     }
 
     public Map<String, Object> get(long userId) {

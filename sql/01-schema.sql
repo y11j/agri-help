@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS reviews (
 CREATE TABLE IF NOT EXISTS applications (
  id BIGINT AUTO_INCREMENT PRIMARY KEY, product_id BIGINT NOT NULL, buyer_id BIGINT NOT NULL,
  quantity DECIMAL(12,2) NOT NULL, note VARCHAR(1000) NOT NULL, phone VARCHAR(30) NOT NULL,
+ recipient_name VARCHAR(60) NOT NULL DEFAULT '', shipping_address VARCHAR(300) NOT NULL DEFAULT '',
+ rejection_reason VARCHAR(500) NOT NULL DEFAULT '',
  status VARCHAR(20) NOT NULL DEFAULT 'PENDING', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
  INDEX idx_applications_product_buyer(product_id,buyer_id,status), INDEX idx_applications_status(status),
  snapshot_name VARCHAR(100) NULL, snapshot_image VARCHAR(200) NULL, snapshot_origin VARCHAR(120) NULL,

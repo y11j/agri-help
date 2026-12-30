@@ -32,7 +32,12 @@ public class ConnectionService {
         check(connections.countActive(params("product_id", pid, "buyer_id", id(actor, "id"))) == 0, "已有进行中的申请，请勿重复提交");
         BigDecimal qty = number(input, "quantity", false);
         check(qty.compareTo(products.availableQuantity(locked)) <= 0, "购买数量超过当前可售库存，请刷新后重试");
-        Map<String, Object> m = params("product_id", pid, "buyer_id", id(actor, "id"), "quantity", qty, "note", text(input, "note", 1000), "phone", phone(input));
+        String recipient=Objects.toString(input.get("recipient_name"),"").trim();
+        String address=Objects.toString(input.get("shipping_address"),"").trim();
+        check(!recipient.isEmpty() && recipient.length()<=60,"请填写收货人，最多60字");
+        check(!address.isEmpty() && address.length()<=300,"请填写完整收货地址，最多300字");
+        Map<String, Object> m = params("product_id", pid, "buyer_id", id(actor, "id"), "quantity", qty, "note", text(input, "note", 1000), "phone", phone(input),
+                "recipient_name",recipient,"shipping_address",address);
         m.putAll(params("snapshot_name",p.get("name"),"snapshot_image",p.get("image"),"snapshot_origin",p.get("origin"),
             "snapshot_unit",p.get("unit"),"snapshot_price",p.get("price"),"snapshot_farmer",p.get("owner_name"),"snapshot_buyer",actor.get("name")));
         connections.insert(m);
@@ -94,7 +99,7 @@ public class ConnectionService {
     }
 
     @Transactional
-    public void status(Map<String, Object> actor, long aid, String next) {
+    public void status(Map<String, Object> actor, long aid, String next, String rejectionReason) {
         Map<String, Object> hint = found(connections.findById(params("id", aid)));
         Map<String, Object> product = products.lock(id(hint, "product_id"));
         Map<String, Object> a = found(connections.lock(params("id", aid)));
@@ -103,6 +108,8 @@ public class ConnectionService {
         String prev = a.get("status").toString();
         boolean valid = transitions(actor,a).contains(next);
         check(valid, "不允许该状态转换；已结束申请不能重复处理");
+        String reason=rejectionReason.trim();
+        if(next.equals("REJECTED"))check(!reason.isEmpty() && reason.length()<=500,"请填写拒绝理由，最多500字");
         if (next.equals("WAITING_PAYMENT")) {
             products.checkPublic(products.detail(id(product, "id"), actor));
             check(new BigDecimal(a.get("quantity").toString()).compareTo(products.availableQuantity(product)) <= 0,
@@ -110,7 +117,9 @@ public class ConnectionService {
         }
         if (next.equals("COMPLETED"))
             products.deductStock(id(product, "id"), new BigDecimal(a.get("quantity").toString()));
-        connections.updateStatus(params("id", aid, "status", next));
+        Map<String,Object> update=params("id", aid, "status", next);
+        if(next.equals("REJECTED"))update.put("rejection_reason",reason);
+        connections.updateStatus(update);
         connections.insertEvent(params("application_id",aid,"from_status",prev,"to_status",next,"actor_id",id(actor,"id")));
         String message = switch (next) {
             case "WAITING_PAYMENT" -> "农户已接受申请，待付款";

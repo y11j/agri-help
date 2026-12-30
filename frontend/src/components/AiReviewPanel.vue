@@ -3,7 +3,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api } from '../api.js';
 import InfoTip from './InfoTip.vue';
 import ReviewDialog from './ReviewDialog.vue';
-const props = defineProps({ kind: { type: String, required: true } });
+const props = defineProps({ kind: { type: String, required: true }, compact:Boolean });
+const expanded=ref(false);
 const emit = defineEmits(['changed']);
 const status = ref(null), error = ref(''), busy = ref(false), message = ref(''), filter = ref('ALL');
 const selected = ref(null), detail = ref(null), reviewRequest = ref(null);
@@ -65,7 +66,7 @@ async function inspect(item) {
     if (!disposed && requestGeneration === generation && selected.value === item.id) detail.value = result;
   } catch (failure) { if (!disposed && requestGeneration === generation) { error.value = failure.message; selected.value = null; } }
 }
-function openReview(item, result) { reviewRequest.value = { item, result }; }
+function openReview(item, result, event) { reviewRequest.value = { item, result, anchor:event?.currentTarget.closest('.ai-actions') }; }
 async function submitReview(comment) {
   const { item, result } = reviewRequest.value;
   await api((props.kind === 'PRODUCT' ? '/products/' : '/demands/') + item.target_id + '/review', 'POST', { result, comment });
@@ -86,14 +87,16 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); });
 </script>
 
 <template>
-  <section class="ai-review-panel" aria-label="AI辅助审核">
+  <section class="ai-review-panel" :class="{'is-compact':compact}" aria-label="AI辅助审核">
     <div class="ai-review-heading">
       <strong>AI辅助审核</strong>
       <span>{{ !status ? '读取中…' : status.ready ? status.model + ' · 已启用' : !status.configured ? '未配置Key' : '未启用' }}</span>
       <InfoTip label="AI审核规则" text="信息明确合格、图片已核对且置信度达标才自动通过；建议驳回、不确定、低置信度或接口异常均由管理员复核。人工处理后原AI任务立即失效。历史结果按当时规则生成，调整门槛后需重新分析，不会自动改变旧审核决定。"/>
-      <button type="button" class="outline small" :disabled="busy || !status?.ready" @click="queue">{{ busy ? '处理中…' : 'AI审核待审内容' }}</button>
-      <button type="button" class="text-btn" @click="refresh">刷新</button>
+      <button v-if="!compact || expanded" type="button" class="outline small" :disabled="busy || !status?.ready" @click="queue">{{ busy ? '处理中…' : 'AI审核待审内容' }}</button>
+      <button v-if="!compact || expanded" type="button" class="text-btn" @click="refresh">刷新</button>
+      <button v-if="compact" type="button" class="text-btn ai-panel-toggle" :aria-expanded="expanded" @click="expanded=!expanded">{{ expanded ? '收起审核面板' : '展开审核面板' }}</button>
     </div>
+    <div v-show="!compact || expanded" class="ai-review-body">
     <p v-if="status" class="ai-policy">自动通过阈值 {{ percent(status.threshold) }} · AI建议驳回须人工确认</p>
     <p v-if="status && !status.ready">请在后端配置 DeepSeek Key 并启用 AI 审核，重启后端后生效。当前可继续人工审核。</p>
     <div v-if="status?.summary" class="ai-counts" aria-label="待审统计">
@@ -128,24 +131,29 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); });
               <img v-if="detail.snapshot.image" :src="detail.snapshot.image" alt="待审核商品图片" loading="lazy"/>
               <dl><template v-for="(label, field) in fields" :key="field"><template v-if="detail.snapshot[field] !== undefined"><dt>{{ label }}</dt><dd>{{ detail.snapshot[field] }}</dd></template></template></dl>
               <p v-if="detail.snapshot.owner_enabled !== '1' || detail.snapshot.category_enabled !== '1'" class="ai-error">发布账号或分类已停用，请核实后处理。</p>
-              <div v-if="detail.target_status === 'PENDING' && item.target_status === 'PENDING' && reviewRequest?.item.id!==item.id" class="ai-actions">
-                <button type="button" class="primary small" :disabled="busy" @click="openReview(item, 'APPROVED')">人工确认通过</button>
-                <button type="button" class="outline small" :disabled="busy" @click="openReview(item, 'REJECTED')">人工驳回</button>
+              <div v-if="detail.target_status === 'PENDING' && item.target_status === 'PENDING'" class="ai-actions">
+                <button type="button" class="primary small" :disabled="busy" @click="openReview(item, 'APPROVED',$event)">人工确认通过</button>
+                <button type="button" class="outline small" :disabled="busy" @click="openReview(item, 'REJECTED',$event)">人工驳回</button>
               </div>
               <details><summary>历史任务（最近30次）</summary><ol class="ai-history"><li v-for="job in detail.history" :key="job.id">{{ labels[job.state] }} · {{ time(job.created_at) }}<span v-if="job.decision"> · {{ decisions[job.decision] }}</span><p>{{ job.reason || '等待分析结果' }}</p></li></ol></details>
             </template>
           </div>
-          <ReviewDialog v-if="reviewRequest?.item.id===item.id" :key="item.id+reviewRequest.result" inline :result="reviewRequest.result" :subject="item.name"
-            :initial-comment="item.decision && item.decision !== 'ERROR' ? item.reason : ''" :submit="submitReview" @cancel="reviewRequest=null" @complete="reviewCompleted"/>
         </article>
       </div>
     </details>
     <p v-else-if="status">暂无AI审核记录。</p>
+    </div>
+    <ReviewDialog v-if="reviewRequest" :key="reviewRequest.item.id+reviewRequest.result" :result="reviewRequest.result" :subject="reviewRequest.item.name"
+      :anchor="reviewRequest.anchor" placement="overlap"
+      :initial-comment="reviewRequest.item.decision && reviewRequest.item.decision !== 'ERROR' ? reviewRequest.item.reason : ''" :submit="submitReview" @cancel="reviewRequest=null" @complete="reviewCompleted"/>
   </section>
 </template>
 
 <style scoped>
 .ai-review-panel { margin:0 0 18px; padding:16px; border:1px solid #dce5da; border-radius:4px; background:#fffefa; color:#34543d; font-size:13px; }
+.ai-review-panel.is-compact { padding:9px 14px; border-radius:6px; }
+.ai-panel-toggle { margin-left:auto; font-size:12px; white-space:nowrap; }
+.ai-review-body { min-width:0; }
 .ai-review-heading,.ai-record-heading,.ai-actions,.ai-counts,.ai-filters { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
 .ai-review-heading>button.outline { margin-left:auto; }
 .ai-review-panel p { margin:8px 0; overflow-wrap:anywhere; }

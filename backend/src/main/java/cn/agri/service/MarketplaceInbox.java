@@ -56,4 +56,8 @@ public class MarketplaceInbox {
         db.update("UPDATE marketplace_inbox SET read_at=CURRENT_TIMESTAMP WHERE recipient_id=? AND id=? AND read_at IS NULL",
                 recipient, id);
     }
+
+    public void readAll(long recipient) {
+        db.update("UPDATE marketplace_inbox SET read_at=CURRENT_TIMESTAMP WHERE recipient_id=? AND kind<>'CHAT' AND read_at IS NULL", recipient);
+    }
 }
