@@ -35,9 +35,9 @@ public class AiReviewService {
         String snapshot=snapshot(kind,target);
         db.update("UPDATE ai_review_jobs SET state='STALE',finished_at=CURRENT_TIMESTAMP(3) WHERE kind=? AND target_id=? AND state IN ('QUEUED','PROCESSING','HUMAN')",kind,target);
         String name;try{name=json.readTree(snapshot).path("name").asText();}catch(Exception e){throw new IllegalStateException();}
-        db.update("INSERT INTO ai_review_jobs(kind,target_id,name,snapshot,state,reason,policy_version,finished_at) VALUES (?,?,?,?,?,?,'agri-v2',?)",kind,target,name,snapshot,
+        db.update("INSERT INTO ai_review_jobs(kind,target_id,name,snapshot,state,reason,policy_version,finished_at) VALUES (?,?,?,?,?,?,?,?)",kind,target,name,snapshot,
                 reviewer.ready()?"QUEUED":"HUMAN",reviewer.ready()?"":"AI未启用或Key未配置，请人工审核",
-                reviewer.ready()?null:java.sql.Timestamp.from(java.time.Instant.now()));
+                "agri-v3-t"+Math.round(reviewer.threshold()*100),reviewer.ready()?null:java.sql.Timestamp.from(java.time.Instant.now()));
     }
     @Scheduled(fixedDelayString="${ai.review.poll-ms:5000}",initialDelayString="${ai.review.initial-delay-ms:10000}")
     public void tick() { if(scheduling)try{processNext();}catch(Exception e){org.slf4j.LoggerFactory.getLogger(getClass()).warn("AI review worker paused: {}",e.getClass().getSimpleName());} }
@@ -53,7 +53,7 @@ public class AiReviewService {
         if(job==null)return false;
         DeepSeekReviewer.Verdict verdict;
         try{verdict=reviewer.review(job.get("kind").toString(),job.get("snapshot").toString());}
-        catch(Exception e){if(e instanceof InterruptedException)Thread.currentThread().interrupt();verdict=new DeepSeekReviewer.Verdict("HUMAN",0,DeepSeekReviewer.failureReason(e),false);}
+        catch(Exception e){if(e instanceof InterruptedException)Thread.currentThread().interrupt();verdict=new DeepSeekReviewer.Verdict("ERROR",null,DeepSeekReviewer.failureReason(e),false);}
         finish(job,verdict);return true;
     }
     public void finish(Map<String,Object> job,DeepSeekReviewer.Verdict verdict) {
@@ -73,11 +73,12 @@ public class AiReviewService {
             List<String> blockers=new ArrayList<>();
             if(!enabledOwner)blockers.add("发布账号或分类已停用");
             if(expired)blockers.add("内容已过截止日期");
-            if(!Double.isFinite(verdict.confidence())||verdict.confidence()<reviewer.threshold())blockers.add("置信度未达到自动通过阈值");
-            if(kind.equals("PRODUCT")&&!verdict.imageChecked())blockers.add("图片未确认");
-            if(!"APPROVE".equals(verdict.decision()))blockers.add("REJECT".equals(verdict.decision())?"AI建议驳回，须由管理员确认":"AI建议人工复查");
-            String state=blockers.isEmpty()?"APPROVED":"HUMAN";
-            String reason=(blockers.isEmpty()?"":String.join("；",blockers)+"。")+verdict.reason();
+            boolean failed="ERROR".equals(verdict.decision());
+            if(!failed && (verdict.confidence()==null||!Double.isFinite(verdict.confidence())||verdict.confidence()<reviewer.threshold()))blockers.add("置信度未达到自动通过阈值");
+            if(!failed&&kind.equals("PRODUCT")&&!verdict.imageChecked())blockers.add("图片未确认");
+            if(!failed&&!"APPROVE".equals(verdict.decision()))blockers.add("REJECT".equals(verdict.decision())?"AI建议驳回，须由管理员确认":"AI建议人工复查");
+            String state=!failed&&blockers.isEmpty()?"APPROVED":"HUMAN";
+            String reason=(failed||blockers.isEmpty()?"":String.join("；",blockers)+"。")+verdict.reason();
             if(reason.length()>500)reason=reason.substring(0,500);
             if(!state.equals("HUMAN")) {
                 if(kind.equals("PRODUCT"))db.update("UPDATE products SET status=? WHERE id=?",state,target);
@@ -94,9 +95,9 @@ public class AiReviewService {
     }
     public Map<String,Object> dashboard(Map<String,Object> actor,String kind) {
         role(actor,"ADMIN");table(kind);
-        var rows=db.queryForList("SELECT j.id,j.kind,j.target_id,j.name,j.state,j.model,j.decision,j.confidence,j.reason,j.created_at,j.finished_at,t.status target_status FROM ai_review_jobs j JOIN "+table(kind)+" t ON t.id=j.target_id WHERE j.kind=? AND j.id=(SELECT MAX(k.id) FROM ai_review_jobs k WHERE k.kind=j.kind AND k.target_id=j.target_id) ORDER BY j.id DESC LIMIT 100",kind);
+        var rows=db.queryForList("SELECT j.id,j.kind,j.target_id,j.name,j.state,j.model,j.policy_version,j.decision,j.confidence,j.reason,j.created_at,j.finished_at,t.status target_status FROM ai_review_jobs j JOIN "+table(kind)+" t ON t.id=j.target_id WHERE j.kind=? AND j.id=(SELECT MAX(k.id) FROM ai_review_jobs k WHERE k.kind=j.kind AND k.target_id=j.target_id) ORDER BY j.id DESC LIMIT 100",kind);
         var counts=db.queryForMap("SELECT COUNT(*) pending,COALESCE(SUM(j.state='QUEUED'),0) queued,COALESCE(SUM(j.state='PROCESSING'),0) processing,COALESCE(SUM(j.state='HUMAN'),0) human,COALESCE(SUM(j.id IS NULL OR j.state='STALE'),0) unqueued FROM "+table(kind)+" t LEFT JOIN ai_review_jobs j ON j.kind=? AND j.target_id=t.id AND j.id=(SELECT MAX(k.id) FROM ai_review_jobs k WHERE k.kind=j.kind AND k.target_id=j.target_id) WHERE t.status='PENDING'",kind);
-        return params("enabled",reviewer.enabled,"configured",reviewer.key!=null&&!reviewer.key.isBlank(),"ready",reviewer.ready(),"model",reviewer.model,"auto_reject",false,"threshold",reviewer.threshold(),"summary",counts,"items",rows);
+        return params("enabled",reviewer.enabled,"configured",reviewer.key!=null&&!reviewer.key.isBlank(),"ready",reviewer.ready(),"model",reviewer.model,"auto_reject",false,"threshold",reviewer.threshold(),"summary",counts,"items",rows.stream().map(this::displayResult).toList());
     }
     public int queuePending(Map<String,Object> actor,String kind) {
         role(actor,"ADMIN");check(reviewer.ready(),"请先在本地后端配置DeepSeek Key并启用AI审核");table(kind);
@@ -122,7 +123,14 @@ public class AiReviewService {
     public Map<String,Object> inspect(Map<String,Object> actor,String kind,long target) {
         role(actor,"ADMIN");table(kind);
         var item=found(db.queryForList("SELECT status FROM "+table(kind)+" WHERE id=?",target).stream().findFirst().orElse(null));
-        return params("target_status",item.get("status"),"snapshot",readSnapshot(snapshot(kind,target)),"history",db.queryForList("SELECT id,state,decision,confidence,reason,model,policy_version,created_at,started_at,finished_at FROM ai_review_jobs WHERE kind=? AND target_id=? ORDER BY id DESC LIMIT 30",kind,target));
+        return params("target_status",item.get("status"),"snapshot",readSnapshot(snapshot(kind,target)),"history",db.queryForList("SELECT id,state,decision,confidence,reason,model,policy_version,created_at,started_at,finished_at FROM ai_review_jobs WHERE kind=? AND target_id=? ORDER BY id DESC LIMIT 30",kind,target).stream().map(this::displayResult).toList());
+    }
+    private Map<String,Object> displayResult(Map<String,Object> row) {
+        String reason=Objects.toString(row.get("reason"),"");
+        boolean legacy=Objects.equals(row.get("decision"),"HUMAN")&&row.get("confidence") instanceof Number score&&score.doubleValue()==0
+            &&List.of("AI返回结果无效","AI接口不可用","AI请求超时","AI身份认证失败","AI服务余额不足","AI请求过于频繁","AI网络连接","AI请求或模型配置").stream().anyMatch(reason::contains);
+        if(legacy){row.put("decision","ERROR");row.put("confidence",null);int separator=reason.indexOf('。');if(separator>=0)row.put("reason",reason.substring(separator+1));}
+        return row;
     }
     private Object readSnapshot(String value) {
         try{return json.readTree(value);}catch(Exception e){throw new IllegalStateException("Cannot decode review");}

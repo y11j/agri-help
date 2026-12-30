@@ -41,6 +41,11 @@ public class MarketplaceController {
         return market.farmer(farmer);
     }
 
+    @GetMapping("/market/farmers")
+    public Object farmers(@RequestParam String province, @RequestParam(defaultValue="") String city, @RequestParam(defaultValue="1") int page) {
+        return profiles.farmers(province, city, page);
+    }
+
     @PostMapping("/farmers/posts")
     public void post(@RequestBody Map<String, Object> input, HttpServletRequest request) {
         market.post(session.require(request), input);

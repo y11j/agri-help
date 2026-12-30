@@ -82,6 +82,26 @@ class AiReviewWorkflowTest {
         assertEquals("HUMAN",saved.get("state"));
         assertTrue(saved.get("reason").toString().contains("置信度未达到"));assertTrue(saved.get("reason").toString().contains("图片未确认"));
     }
+    @Test void technicalFailureDoesNotInventImageOrConfidenceProblems() {
+        long pid=product();ai.finish(processing("PRODUCT",pid),new DeepSeekReviewer.Verdict("ERROR",null,"AI分析失败：模型返回空内容（已重试一次）",false));
+        var saved=job("PRODUCT",pid);assertEquals("PENDING",productStatus(pid));
+        assertEquals("ERROR",saved.get("decision"));assertNull(saved.get("confidence"));
+        assertFalse(saved.get("reason").toString().contains("置信度"));assertFalse(saved.get("reason").toString().contains("图片未确认"));
+    }
+    @Test void ninetyPercentPolicyStillRequiresPositiveDecisionAndImage() {
+        when(reviewer.threshold()).thenReturn(.90);
+        long qualified=product();ai.finish(processing("PRODUCT",qualified),approve(.93,true));assertEquals("APPROVED",productStatus(qualified));
+        long uncertain=product();ai.finish(processing("PRODUCT",uncertain),approve(.89,true));assertEquals("PENDING",productStatus(uncertain));
+        long unread=product();ai.finish(processing("PRODUCT",unread),approve(.99,false));assertEquals("PENDING",productStatus(unread));
+    }
+    @Test void legacyTechnicalFailureIsNormalizedForDisplayWithoutRewritingAudit() {
+        long pid=product();var saved=job("PRODUCT",pid);
+        db.update("UPDATE ai_review_jobs SET decision='HUMAN',confidence=0,reason='置信度未达到自动通过阈值；图片未确认；AI建议人工复查。AI返回结果无效，请人工复查' WHERE id=?",saved.get("id"));
+        var result=(java.util.List<java.util.Map<String,Object>>)ai.dashboard(admin,"PRODUCT").get("items");
+        var shown=result.stream().filter(row->((Number)row.get("id")).longValue()==((Number)saved.get("id")).longValue()).findFirst().orElseThrow();
+        assertEquals("ERROR",shown.get("decision"));assertNull(shown.get("confidence"));assertEquals("AI返回结果无效，请人工复查",shown.get("reason"));
+        assertEquals("HUMAN",job("PRODUCT",pid).get("decision"));
+    }
     @Test void rejectIsOnlyAdviceAndNeverAutomaticallyRejectsProduct() {
         long pid=product();ai.finish(processing("PRODUCT",pid),new DeepSeekReviewer.Verdict("REJECT",.99,"图文内容不一致",true));
         assertEquals("PENDING",productStatus(pid));assertEquals("HUMAN",job("PRODUCT",pid).get("state"));
@@ -132,7 +152,7 @@ class AiReviewWorkflowTest {
         long pid=product();
         mvc.perform(get("/api/admin/ai-reviews/"+pid).param("kind","PRODUCT").session(farmerSession)).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/ai-reviews/"+pid).param("kind","PRODUCT").session(adminSession)).andExpect(status().isOk())
-            .andExpect(jsonPath("$.snapshot.name").value("AI测试苹果")).andExpect(jsonPath("$.history[0].policy_version").value("agri-v2"));
+            .andExpect(jsonPath("$.snapshot.name").value("AI测试苹果")).andExpect(jsonPath("$.history[0].policy_version").value("agri-v3-t95"));
         mvc.perform(get("/api/admin/ai-reviews").param("kind","PRODUCT").session(adminSession)).andExpect(status().isOk()).andExpect(jsonPath("$.summary.pending").isNumber());
         mvc.perform(get("/api/admin/ai-reviews").param("kind","invalid").session(adminSession)).andExpect(status().isBadRequest());
     }

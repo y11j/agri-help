@@ -23,7 +23,6 @@ const inboxTotal = ref(0);
 const unreadOnly = ref(false);
 const inboxEntries = computed(() => unreadOnly.value ? entries.value.filter(item => !item.read_at) : entries.value);
 const thread = ref(null);
-const notificationTitles = { CHAT: '站内私聊', PRODUCT: '商品审核或推荐', DEMAND: '采购需求', APPLICATION: '对接订单' };
 const notificationIcons = { CHAT: '☏', PRODUCT: '▱', DEMAND: '▤', APPLICATION: '▣' };
 
 const error = ref('');
@@ -433,7 +432,7 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
         <button v-for="notification in inboxEntries" :key="notification.id" class="inbox-row"
           :class="{ unread: !notification.read_at }" :disabled="busy" @click="openNotification(notification)">
           <span class="inbox-row-icon" aria-hidden="true">{{ notificationIcons[notification.kind] || '✉' }}</span>
-          <span class="inbox-row-content"><small>{{ notificationTitles[notification.kind] || '系统通知' }}</small><strong>{{ notification.message }}</strong></span>
+          <span class="inbox-row-content"><strong>{{ notification.message }}</strong></span>
           <time :datetime="notification.created_at">{{ dateTime(notification.created_at) }}</time>
           <span aria-hidden="true">›</span>
         </button>

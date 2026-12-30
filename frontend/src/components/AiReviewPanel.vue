@@ -8,9 +8,9 @@ const emit = defineEmits(['changed']);
 const status = ref(null), error = ref(''), busy = ref(false), message = ref(''), filter = ref('ALL');
 const selected = ref(null), detail = ref(null), reviewRequest = ref(null);
 const labels = { QUEUED: '等待AI审核', PROCESSING: 'AI审核中', APPROVED: 'AI已通过', REJECTED: 'AI已驳回', HUMAN: '待人工复查', STALE: '已失效' };
-const decisions = { APPROVE: '建议通过', REJECT: '建议驳回', HUMAN: '建议人工复查' };
+const decisions = { APPROVE: '建议通过', REJECT: '建议驳回', HUMAN: '建议人工复查', ERROR: '分析未完成' };
 const fields = { name: '名称', category: '分类', origin: '产地', quantity: '数量', unit: '单位', price: '单价（元）', reason: '滞销说明', supply_start: '供应开始', supply_date: '供应截止', deadline: '采购截止', description: '采购说明', delivery_region: '收货地区' };
-const items = computed(() => (status.value?.items || []).filter(item => filter.value === 'ALL' || (filter.value === 'HUMAN' ? item.state === 'HUMAN' && item.target_status === 'PENDING' : ['QUEUED', 'PROCESSING'].includes(item.state) && item.target_status === 'PENDING')));
+const items = computed(() => (status.value?.items || []).filter(item => filter.value === 'ALL' || (filter.value === 'HUMAN' ? item.state === 'HUMAN' && item.target_status === 'PENDING' : filter.value === 'ERROR' ? item.decision === 'ERROR' && item.target_status === 'PENDING' : ['QUEUED', 'PROCESSING'].includes(item.state) && item.target_status === 'PENDING')));
 let timer, previous = new Map(), initialized = false, disposed = false, fetching = false, generation = 0;
 const route = suffix => '/admin/ai-reviews' + suffix + '?kind=' + encodeURIComponent(props.kind);
 const percent = value => (Number(value) * 100).toFixed(1) + '%';
@@ -90,7 +90,7 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); });
     <div class="ai-review-heading">
       <strong>AI辅助审核</strong>
       <span>{{ !status ? '读取中…' : status.ready ? status.model + ' · 已启用' : !status.configured ? '未配置Key' : '未启用' }}</span>
-      <InfoTip label="AI审核规则" text="信息明确合格、图片已核对且置信度达标才自动通过；建议驳回、不确定、低置信度或接口异常均由管理员复核。人工处理后原AI任务立即失效。"/>
+      <InfoTip label="AI审核规则" text="信息明确合格、图片已核对且置信度达标才自动通过；建议驳回、不确定、低置信度或接口异常均由管理员复核。人工处理后原AI任务立即失效。历史结果按当时规则生成，调整门槛后需重新分析，不会自动改变旧审核决定。"/>
       <button type="button" class="outline small" :disabled="busy || !status?.ready" @click="queue">{{ busy ? '处理中…' : 'AI审核待审内容' }}</button>
       <button type="button" class="text-btn" @click="refresh">刷新</button>
     </div>
@@ -106,7 +106,7 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); });
     <details v-if="status?.items.length" open>
       <summary>最近审核记录（最多100条，每条内容显示最新任务）</summary>
       <div class="ai-filters" aria-label="审核记录筛选">
-        <button v-for="option in [['ALL','全部'],['HUMAN','待人工复查'],['ACTIVE','排队及分析中']]" :key="option[0]" type="button" class="text-btn" :aria-pressed="filter === option[0]" @click="filter = option[0]">{{ option[1] }}</button>
+        <button v-for="option in [['ALL','全部'],['HUMAN','待人工复查'],['ACTIVE','排队及分析中'],['ERROR','分析失败']]" :key="option[0]" type="button" class="text-btn" :aria-pressed="filter === option[0]" @click="filter = option[0]">{{ option[1] }}</button>
       </div>
       <div class="ai-review-records">
         <p v-if="!items.length">当前筛选下没有审核任务。</p>
@@ -114,9 +114,9 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); });
           <div class="ai-record-heading"><strong>{{ item.name }}</strong><small>#{{ item.target_id }}</small>
             <span class="ai-state" :class="{ 'ai-human': item.state === 'HUMAN' && item.target_status === 'PENDING' }">{{ labels[item.state] }}</span>
           </div>
-          <p v-if="item.decision"><b>{{ decisions[item.decision] }}</b><span v-if="item.confidence !== null"> · 置信度 {{ percent(item.confidence) }}</span></p>
+          <p v-if="item.decision"><b>{{ decisions[item.decision] }}</b><span v-if="item.decision !== 'ERROR' && item.confidence != null"> · 置信度 {{ percent(item.confidence) }}</span></p>
           <p v-if="item.reason">{{ item.reason }}</p>
-          <small>{{ time(item.finished_at || item.created_at) }}<template v-if="item.model"> · {{ item.model }}</template></small>
+          <small>{{ time(item.finished_at || item.created_at) }}<template v-if="item.model"> · {{ item.model }}</template><template v-if="item.policy_version?.startsWith('agri-v3-t')"> · 本次门槛 {{ item.policy_version.slice(9) }}%</template></small>
           <div class="ai-actions">
             <button type="button" class="text-btn" :aria-expanded="selected === item.id" @click="inspect(item)">{{ selected === item.id ? '收起详情' : '查看内容与历史' }}</button>
             <button v-if="item.target_status === 'PENDING' && !['QUEUED','PROCESSING'].includes(item.state)" type="button" class="outline small" :disabled="busy || !status.ready" @click="retry(item)">重新分析</button>
@@ -140,7 +140,7 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); });
     </details>
     <p v-else-if="status">暂无AI审核记录。</p>
     <ReviewDialog v-if="reviewRequest" :result="reviewRequest.result" :subject="reviewRequest.item.name"
-      :initial-comment="reviewRequest.item.decision ? reviewRequest.item.reason : ''" :submit="submitReview" @cancel="reviewRequest = null" @complete="reviewCompleted"/>
+      :initial-comment="reviewRequest.item.decision && reviewRequest.item.decision !== 'ERROR' ? reviewRequest.item.reason : ''" :submit="submitReview" @cancel="reviewRequest = null" @complete="reviewCompleted"/>
   </section>
 </template>
 

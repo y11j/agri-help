@@ -35,8 +35,8 @@ const categoryIcons = { 1: 'fruit', 2: 'leaf', 3: 'grain', 4: 'egg', 5: 'basket'
 
     <div class="home-overview">
       <div class="home-map-wrap">
-        <FarmerMap/>
-        <div class="home-map-legend"><span><i></i> 农户所在产地</span><InfoTip label="地图说明" text="选择地图上的产地标记，可查看当地农户和作物。"/></div>
+        <FarmerMap @farmer="$emit('farmer',$event)"/>
+        <div class="home-map-legend"><span><i></i> 按省份统计农户数量</span><InfoTip label="地图说明" text="颜色越深，登记农户越多。悬浮查看各市数量，点击省份查看农户列表。"/></div>
       </div>
       <section class="workspace-panel workspace-inbox home-inbox" aria-labelledby="home-inbox-title">
         <div class="home-section-heading">

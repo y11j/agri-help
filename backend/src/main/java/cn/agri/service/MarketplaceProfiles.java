@@ -113,4 +113,13 @@ public class MarketplaceProfiles {
             return params("city_code", entry.getKey(), "count", entry.getValue().size(), "crops", mainCrops);
         }).toList();
     }
+
+    public Map<String,Object> farmers(String province, String city, int page) {
+        check(province.matches("[0-9]{2}") && (city.isEmpty() || city.matches("[0-9]{6}") && city.startsWith(province)), "地区无效");
+        check(page >= 1 && page <= 1000000, "页码无效");
+        String where=" FROM marketplace_profiles p JOIN users u ON u.id=p.user_id WHERE u.role='FARMER' AND u.enabled=1 AND LEFT(p.city_code,2)=? AND (?='' OR p.city_code=?)";
+        Long total=db.queryForObject("SELECT COUNT(*)"+where,Long.class,province,city,city);
+        var items=db.queryForList("SELECT u.id,u.name,u.username,p.city_code,p.tags,p.avatar"+where+" ORDER BY u.id DESC LIMIT 20 OFFSET ?",province,city,city,(page-1)*20);
+        return params("items",items,"total",total,"page",page);
+    }
 }

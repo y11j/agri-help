@@ -1,8 +1,10 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, useId } from 'vue';
 import { api } from '../api.js';
-import { locations as cities } from '../regions.js';
-const props = defineProps({ expanded:Boolean, initialGrouping:{type:String,default:'city'} });
+import { cities, provinces, cityName } from '../regions.js';
+import UserAvatar from './UserAvatar.vue';
+const props = defineProps({ expanded:Boolean });
+const emit = defineEmits(['farmer']);
 const titleId=useId();
 const viewer=ref(null), viewerOpen=ref(false), zoom=ref(1), offset=ref({x:0,y:0});
 let drag=null, previousOverflow='';
@@ -21,7 +23,7 @@ async function openViewer(){
 function closeViewer(){viewer.value?.close();}
 function afterClose(){document.body.style.overflow=previousOverflow;viewerOpen.value=false;}
 function startDrag(event){
-  if(!props.expanded||zoom.value===1||event.button!==0||event.target.closest('button'))return;
+  if(!props.expanded||zoom.value===1||event.button!==0||event.target.closest('button, [role=button]'))return;
   drag={id:event.pointerId,x:event.clientX,y:event.clientY,origin:{...offset.value}};
   event.currentTarget.setPointerCapture(event.pointerId);
 }
@@ -35,229 +37,131 @@ function moveDrag(event){
 function endDrag(){drag=null;}
 function wheelZoom(event){if(props.expanded){event.preventDefault();changeZoom(event.deltaY<0?.2:-.2);}}
 
-const width = 740;
-const height = 673;
-const margin = 12;
-const rows = ref([]);
-const active = ref('');
-const pinned = ref('');
-const grouping = ref(props.initialGrouping);
-const canvas = ref(null);
-const outline = ref([]);
-const failed = ref(false);
-const cityIndex = new Map(cities.map(city => [city.code, city]));
 
-const longitudeScale = Math.cos(37 * Math.PI / 180);
-const inset = { x: 665, y: 513, width: 67, height: 123 };
-const terrain = new Image();
-
-// Use one projection and one scale for the outlines and all city coordinates.
-function project([longitude, latitude]) {
-  return [longitude * longitudeScale, -latitude];
+const width=740, height=673;
+const outline=ref([]), rows=ref([]), failed=ref(false), loading=ref(true);
+const hovered=ref(''), selected=ref(''), selectedCity=ref('');
+const farmers=ref([]), total=ref(0), page=ref(1), listLoading=ref(false), listError=ref('');
+let request=0;
+// The bundled outline preserves the national administrative-code order; the last entry is the maritime boundary.
+const codes=['11','12','13','14','15','21','22','23','31','32','33','34','35','36','37','41','42','43','44','45','46','50','51','52','53','54','61','62','63','64','65','71','81','82'];
+const names=new Map(provinces.map(p=>[p.code.slice(0,2),p.name]));
+const palette=['#eef1eb','#cce0bb','#9bc58b','#66a56a','#397a50','#20543b'];
+function project([x,y]) { return [x*Math.cos(37*Math.PI/180),-y]; }
+function fit(rings,box,padding=12) {
+ const points=rings.flat().map(project);
+ const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+ const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
+ const scale=Math.min((box.w-2*padding)/(right-left),(box.h-2*padding)/(bottom-top));
+ return coord=>{const [x,y]=project(coord);return [box.x+box.w/2+(x-(left+right)/2)*scale,box.y+box.h/2+(y-(top+bottom)/2)*scale];};
 }
-
-function fit(regions, box, padding) {
-  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-  for (const [x, y] of regions.flat(2)) {
-    left = Math.min(left, x);
-    right = Math.max(right, x);
-    top = Math.min(top, y);
-    bottom = Math.max(bottom, y);
-  }
-  const scale = Math.min((box.width - 2 * padding) / (right - left), (box.height - 2 * padding) / (bottom - top));
-  return ([x, y]) => [
-    box.x + box.width / 2 + (x - (left + right) / 2) * scale,
-    box.y + box.height / 2 + (y - (top + bottom) / 2) * scale
-  ];
-}
-
-const geometry = computed(() => {
-  if (!outline.value.length) return null;
-  const regions = outline.value.map(province => province
-    .filter(ring => ring.some(([, latitude]) => latitude >= 18)).map(ring => ring.map(project)));
-  const southernRegions = outline.value.map(province => province
-    .filter(ring => ring.every(([, latitude]) => latitude < 18)).map(ring => ring.map(project)));
-  return {
-    regions,
-    southernRegions,
-    point: fit(regions, { x: 0, y: 0, width, height }, margin),
-    southernPoint: fit(southernRegions, inset, 9)
-  };
+function path(rings,transform) {return rings.map(r=>r.map((v,i)=>(i?'L':'M')+transform(v).join(',')).join(' ')+'Z').join(' ');}
+const mapData=computed(()=>{
+ if(!outline.value.length)return [];
+ const main=outline.value.flat().filter(r=>r.some(p=>p[1]>=18));
+ const south=outline.value.flat().filter(r=>r.every(p=>p[1]<18));
+ const transform=fit(main,{x:0,y:0,w:width,h:height});
+ const inset=fit(south,{x:665,y:513,w:67,h:123},9);
+ const counts=new Map();
+ for(const row of rows.value){const key=row.city_code.slice(0,2);counts.set(key,(counts.get(key)||0)+row.count);}
+ return outline.value.map((rings,index)=>{
+  const code=codes[index]||'';
+  const count=counts.get(code)||0;
+  const region=provinces.find(p=>p.code.startsWith(code));
+  return {code,name:names.get(code)||'',count,
+   color:palette[count===0?0:count===1?1:count<=5?2:count<=10?3:count<=20?4:5],
+   d:path(rings.filter(r=>r.some(p=>p[1]>=18)),transform)+path(rings.filter(r=>r.every(p=>p[1]<18)),inset),
+   center:region?transform(region.center):[0,0]};
+ });
 });
-
-const locations = computed(() => {
-  const points = rows.value.flatMap(row => {
-    const city = cityIndex.get(row.city_code);
-    return city ? [{ ...row, city }] : [];
-  });
-  if (grouping.value === 'city') return points;
-  const provinces = new Map();
-  for (const point of points) {
-    const name = point.city.province;
-    if (!provinces.has(name)) {
-      provinces.set(name, { city_code: name, city: { name, center: point.city.center }, count: 0, crops: new Set() });
-    }
-    const province = provinces.get(name);
-    province.count += point.count;
-    point.crops.forEach(crop => province.crops.add(crop));
-  }
-  return [...provinces.values()].map(point => ({ ...point, crops: [...point.crops].slice(0, 6) }));
+const hoverRegion=computed(()=>mapData.value.find(p=>p.code && p.code===hovered.value));
+const currentRegion=computed(()=>mapData.value.find(p=>p.code && p.code===selected.value));
+function cityCounts(code) {
+ const counts=new Map(rows.value.map(row=>[row.city_code,row.count]));
+ const result=cities.filter(city=>city.code.startsWith(code)).map(city=>({...city,count:counts.get(city.code)||0}));
+ const provinceCode=code+'0000';
+ if(counts.get(provinceCode) && !result.some(city=>city.code===provinceCode))result.unshift({code:provinceCode,name:'仅登记省份',count:counts.get(provinceCode)});
+ return result.sort((a,b)=>b.count-a.count||a.code.localeCompare(b.code));
+}
+async function loadFarmers(more=false) {
+ const token=++request;listLoading.value=true;listError.value='';
+ const next=more?page.value+1:1;
+ try {
+  const result=await api('/market/farmers?'+new URLSearchParams({province:selected.value,city:selectedCity.value,page:next}));
+  if(token!==request)return;
+  farmers.value=more?[...farmers.value,...result.items]:result.items;total.value=result.total;page.value=next;
+ }catch(error){if(token===request)listError.value=error.message;}
+ finally {if(token===request)listLoading.value=false;}
+}
+function chooseProvince(code) {selected.value=code;selectedCity.value='';farmers.value=[];total.value=0;loadFarmers();}
+function chooseCity(code) {selectedCity.value=code;farmers.value=[];total.value=0;loadFarmers();}
+function visitFarmer(id) {if(viewerOpen.value)closeViewer();emit('farmer',id);}
+async function refresh(){failed.value=false;try{rows.value=await api('/market/distribution');}catch{failed.value=true;}finally{loading.value=false;}}
+onMounted(async()=>{
+ window.addEventListener('farmer-region-changed',refresh);refresh();
+ try {const r=await fetch('/china-outline.json');if(!r.ok)throw Error();outline.value=await r.json();}catch{failed.value=true;}
 });
-const dots = computed(() => locations.value.flatMap(row => {
-  if (!geometry.value) return [];
-  const point = row.city.center[1] < 18 ? geometry.value.southernPoint : geometry.value.point;
-  const [x, y] = point(project(row.city.center));
-  return [{ ...row, x: x / width * 100, y: y / height * 100 }];
-}));
-const selected = computed(() => dots.value.find(dot => dot.city_code === (active.value || pinned.value)));
-const provinceLabels = [
-  ['新疆', 86, 43], ['西藏', 88, 31], ['青海', 96, 36], ['甘肃', 103, 37],
-  ['内蒙古', 111, 43.1], ['宁夏', 106, 37.1], ['陕西', 109, 34.6], ['四川', 102, 30.6],
-  ['云南', 101, 24.5], ['贵州', 107, 26.4], ['重庆', 108.5, 29.9], ['广西', 108, 23.1],
-  ['广东', 113, 23.1], ['海南', 109.8, 19.2], ['山西', 112, 37.8], ['河北', 116, 38.3],
-  ['河南', 114, 34], ['湖北', 113, 30.8], ['湖南', 112, 27.2], ['山东', 118, 36.2],
-  ['江苏', 119.7, 33.1], ['安徽', 117, 31.9], ['江西', 116, 27.6], ['浙江', 120, 29.3],
-  ['福建', 118.3, 25.8], ['辽宁', 123.2, 41.6], ['吉林', 126.2, 44.1], ['黑龙江', 128.4, 48.6],
-  ['北京', 116.6, 40.5], ['台湾', 121, 23.5]
-];
-
-function terrainPath(regions, point) {
-  const path = new Path2D();
-  for (const province of regions) {
-    for (const ring of province) {
-      ring.forEach((vertex, index) => {
-        const [x, y] = point(vertex);
-        path[index ? 'lineTo' : 'moveTo'](x, y);
-      });
-      path.closePath();
-    }
-  }
-  return path;
-}
-
-function drawTerrain(context, regions, point, lineWidth) {
-  const path = terrainPath(regions, point);
-  context.fillStyle = '#e7efd7';
-  context.fill(path);
-  if (terrain.complete && terrain.naturalWidth) {
-    const [left, top] = point(project([-180, 90]));
-    const [right, bottom] = point(project([180, -90]));
-    context.save();
-    context.clip(path);
-    context.globalAlpha = 0.20;
-    context.filter = 'grayscale(0.45) brightness(1.44)';
-    context.drawImage(terrain, left, top, right - left, bottom - top);
-    context.restore();
-  }
-  context.lineWidth = lineWidth;
-  context.strokeStyle = '#447343';
-  context.stroke(path);
-}
-
-function redraw() {
-  if (!canvas.value || !geometry.value) return;
-  const context = canvas.value.getContext('2d');
-  context.setTransform(2, 0, 0, 2, 0, 0);
-  context.clearRect(0, 0, width, height);
-  const { regions, point, southernRegions, southernPoint } = geometry.value;
-  drawTerrain(context, regions, point, 0.8);
-  drawTerrain(context, southernRegions, southernPoint, 0.65);
-  context.strokeStyle = '#61865b';
-  context.lineWidth = 1;
-  context.strokeRect(inset.x, inset.y, inset.width, inset.height);
-  context.font = '700 14px Microsoft YaHei, sans-serif';
-  context.textAlign = 'center';
-  context.textBaseline = 'middle';
-  context.lineJoin = 'round';
-  context.lineWidth = 2.5;
-  context.strokeStyle = '#fbfdf5';
-  context.fillStyle = '#1d3023';
-  for (const [name, longitude, latitude] of provinceLabels) {
-    const [x, y] = point(project([longitude, latitude]));
-    context.strokeText(name, x, y);
-    context.fillText(name, x, y);
-  }
-}
-
-async function refresh() {
-  try {
-    rows.value = await api('/market/distribution');
-  } catch {
-    failed.value = true;
-  }
-}
-
-watch(geometry, redraw, { flush: 'post' });
-onMounted(async () => {
-  window.addEventListener('farmer-region-changed', refresh);
-  refresh();
-  terrain.onload = redraw;
-  terrain.src = '/china-terrain-source.png';
-  try {
-    const response = await fetch('/china-outline.json');
-    if (!response.ok) throw Error();
-    outline.value = await response.json();
-  } catch {
-    failed.value = true;
-  }
-});
-onUnmounted(() => {
-  if(viewerOpen.value)afterClose();
-  window.removeEventListener('farmer-region-changed', refresh);
-  terrain.onload = null;
-});
+onUnmounted(()=>{request++;if(viewerOpen.value)afterClose();window.removeEventListener('farmer-region-changed',refresh);});
 </script>
 
 <template>
-  <section class="workspace-map workspace-panel" :class="{'expanded-map':expanded}" :aria-labelledby="titleId">
-    <div class="workspace-panel-title">
-      <h2 :id="titleId">全国农产品分布</h2>
-      <select v-model="grouping" aria-label="分布查看方式">
-        <option value="city">按城市查看</option>
-        <option value="province">按省份查看</option>
-      </select>
-      <div v-if="expanded" class="map-zoom-controls" role="group" aria-label="地图缩放">
-        <button type="button" aria-label="缩小地图" :disabled="zoom<=1" @click="changeZoom(-.25)">−</button>
-        <output aria-live="polite">{{ Math.round(zoom*100) }}%</output>
-        <button type="button" aria-label="放大地图" :disabled="zoom>=4" @click="changeZoom(.25)">＋</button>
-        <button type="button" @click="resetView">复位</button>
-      </div>
-    </div>
+ <section class="workspace-map workspace-panel heatmap-panel" :class="{'expanded-map':expanded}" :aria-labelledby="titleId">
+  <div class="workspace-panel-title">
+   <h2 :id="titleId">全国农户分布</h2>
+   <button v-if="!expanded" type="button" class="heatmap-enlarge" @click="openViewer">查看大图</button>
+   <div v-else class="map-zoom-controls" role="group" aria-label="地图缩放">
+    <button type="button" aria-label="缩小地图" :disabled="zoom<=1" @click="changeZoom(-.25)">−</button><output>{{ Math.round(zoom*100) }}%</output>
+    <button type="button" aria-label="放大地图" :disabled="zoom>=4" @click="changeZoom(.25)">＋</button><button type="button" @click="resetView">复位</button>
+   </div>
+  </div>
+  <div class="heatmap-layout">
+   <div class="heatmap-chart" @mouseleave="hovered=''">
     <div class="map-viewport" :class="{'can-pan':expanded&&zoom>1}" @pointerdown="startDrag" @pointermove="moveDrag" @pointerup="endDrag" @pointercancel="endDrag" @wheel="wheelZoom">
-    <div class="map-surface" :style="expanded?{transform:`translate(${offset.x}px,${offset.y}px) scale(${zoom})`}:undefined">
-      <canvas ref="canvas" :width="width * 2" :height="height * 2" aria-label="中国农产品分布地图"></canvas>
-      <button v-if="!expanded" type="button" class="map-open-overlay" aria-label="打开大地图" @click="openViewer"></button>
-      <button v-for="dot in dots" :key="dot.city_code" type="button" class="map-dot"
-        :class="{ 'is-active': selected?.city_code === dot.city_code }"
-        :style="{ left: dot.x + '%', top: dot.y + '%' }" :aria-label="dot.city.name + ' ' + dot.count + '户'"
-        @mouseenter="active = dot.city_code" @focus="active = dot.city_code"
-        @mouseleave="active = ''" @blur="active = ''" @click="expanded ? pinned = pinned === dot.city_code ? '' : dot.city_code : openViewer()"
-        @keydown.esc="active = pinned = ''"></button>
-      <div v-if="selected" class="map-tooltip" role="status"
-        :style="{ '--point-x': selected.x + '%', '--point-y': selected.y + '%' }">
-        <strong>{{ selected.city.name }} · {{ selected.count }} 户</strong>
-        <div>主要作物：{{ selected.crops.join('、') || '暂未填写' }}</div>
-      </div>
+     <div class="map-surface" :style="expanded?{transform:`translate(${offset.x}px,${offset.y}px) scale(${zoom})`}:undefined">
+      <svg class="province-heatmap" :viewBox="`0 0 ${width} ${height}`" aria-label="中国各省农户数量热力图">
+       <g v-for="region in mapData" :key="region.code||'boundary'">
+        <path :d="region.d" :fill="region.code?region.color:'none'" :class="{'heatmap-province':region.code,'heatmap-selected':selected===region.code}" stroke="#fffefa" stroke-width="1.1"
+         :role="region.code?'button':undefined" :tabindex="region.code?0:undefined" :aria-label="region.code?`${region.name}，${region.count}户，查看农户列表`:undefined"
+         @mouseenter="hovered=region.code" @focus="hovered=region.code" @blur="hovered=''" @click="region.code && chooseProvince(region.code)" @keydown.enter.prevent="region.code && chooseProvince(region.code)" @keydown.space.prevent="region.code && chooseProvince(region.code)"/>
+        <text v-if="region.name" :x="region.center[0]" :y="region.center[1]" class="heatmap-province-label">{{ region.name.replace(/(?:壮族|回族|维吾尔)?自治区$|特别行政区$|省$|市$/g,'') }}</text>
+       </g>
+       <rect x="665" y="513" width="67" height="123" fill="none" stroke="#97af91"/>
+      </svg>
+     </div>
     </div>
+    <div v-if="hoverRegion" class="heatmap-hover" @mouseenter="hovered=hoverRegion.code">
+     <strong>{{ hoverRegion.name }} <span>{{ hoverRegion.count }} 户</span></strong>
+     <div class="heatmap-city-counts"><span v-for="city in cityCounts(hoverRegion.code)" :key="city.code">{{ city.name }}<b>{{ city.count }} 户</b></span></div>
+     <small>点击省份查看农户列表</small>
     </div>
-    <p v-if="failed || !dots.length" class="distribution-caption">
-      {{ failed ? '地图数据暂时无法读取。' : '暂无产地数据' }}
-    </p>
-  </section>
-  <Teleport v-if="!expanded" to="body">
-    <dialog ref="viewer" class="distribution-dialog" aria-label="农产品分布大地图" @close="afterClose" @click="$event.target===viewer && closeViewer()">
-      <div class="map-window-controls">
-        <button type="button" aria-label="关闭大地图" autofocus @click="closeViewer">×</button>
-      </div>
-      <FarmerMap v-if="viewerOpen" expanded :initial-grouping="grouping"/>
-    </dialog>
-  </Teleport>
+    <div class="heatmap-legend"><span>农户数量</span><span v-for="(color,index) in palette" :key="color" class="heatmap-scale"><i :style="{background:color}"></i>{{ ['0','1','2–5','6–10','11–20','21+'][index] }}</span></div>
+    <p v-if="failed" role="alert">地图数据暂时无法读取。<button type="button" @click="refresh">重试</button></p>
+    <p v-else-if="loading" role="status">正在读取农户分布…</p>
+   </div>
+   <aside v-if="selected" class="heatmap-farmers" aria-label="地区农户列表" aria-live="polite">
+    <div class="heatmap-list-heading"><h3>{{ currentRegion?.name }}</h3><button type="button" aria-label="关闭农户列表" @click="selected='';request++">×</button></div>
+    <label>城市<select :value="selectedCity" @change="chooseCity($event.target.value)"><option value="">全部城市</option><option v-for="city in cityCounts(selected)" :key="city.code" :value="city.code">{{ city.name }}（{{ city.count }}户）</option></select></label>
+    <p>{{ listLoading ? '正在读取…' : '共 '+total+' 位农户' }}</p>
+    <p v-if="listError" role="alert">{{ listError }} <button type="button" @click="loadFarmers()">重试</button></p>
+    <p v-else-if="!listLoading && !farmers.length">该地区暂无登记农户</p>
+    <button v-for="farmer in farmers" :key="farmer.id" type="button" class="heatmap-farmer" @click="visitFarmer(farmer.id)">
+     <UserAvatar :src="farmer.avatar"/><span><strong>{{ farmer.name }}</strong><small>{{ cityName(farmer.city_code) }}</small><small>{{ farmer.tags || '暂未填写作物' }}</small></span><span aria-hidden="true">›</span>
+    </button>
+    <button v-if="farmers.length<total" type="button" :disabled="listLoading" @click="loadFarmers(true)">加载更多</button>
+   </aside>
+  </div>
+ </section>
+ <Teleport v-if="!expanded" to="body">
+  <dialog ref="viewer" class="distribution-dialog" aria-label="农户分布大地图" @close="afterClose" @click="$event.target===viewer && closeViewer()">
+   <div class="map-window-controls"><button type="button" aria-label="关闭大地图" autofocus @click="closeViewer">×</button></div>
+   <FarmerMap v-if="viewerOpen" expanded @farmer="visitFarmer"/>
+  </dialog>
+ </Teleport>
 </template>
-
 <style>
 .workspace .map-surface .map-open-overlay { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:0; background:transparent; cursor:zoom-in; }
 .workspace .map-surface .map-open-overlay:hover { background:transparent; }
-.distribution-dialog { width:min(1240px,96vw); height:min(900px,92dvh); max-width:none; max-height:none; padding:24px; border:1px solid #cbd8c5; border-radius:6px; background:#fffefa; color:#234b36; box-shadow:0 16px 60px #16332340; }
+.distribution-dialog { box-sizing:border-box; width:min(1240px,calc(100vw - 48px)); height:min(900px,92dvh); max-width:none; max-height:none; padding:24px; border:1px solid #cbd8c5; border-radius:6px; background:#fffefa; color:#234b36; box-shadow:0 16px 60px #16332340; }
 .distribution-dialog::backdrop { background:#14251e88; }
 .map-window-controls { display:flex; justify-content:flex-end; gap:8px; margin-bottom:8px; }
 .map-window-controls button { font-size:14px; border-radius:3px; }
@@ -272,7 +176,7 @@ onUnmounted(() => {
 .expanded-map .map-viewport.can-pan { cursor:grab; touch-action:none; }
 .expanded-map .map-viewport.can-pan:active { cursor:grabbing; }
 .expanded-map .map-surface { flex:none; margin:0; width:min(100%,calc((92dvh - 190px)*740/673)); transform-origin:center; }
-.expanded-map .map-surface canvas { pointer-events:none; user-select:none; }
+
 .expanded-map .map-dot { z-index:1; }
 @media(max-width:640px) {
   .distribution-dialog { padding:12px; width:96vw; height:94dvh; }
@@ -281,4 +185,35 @@ onUnmounted(() => {
   .expanded-map .map-zoom-controls { margin-left:0; width:100%; }
   .expanded-map .map-surface { width:100%; }
 }
+
+.heatmap-layout { display:flex; min-height:0; gap:16px; flex:1; }
+.heatmap-chart { position:relative; flex:1; min-width:0; }
+.province-heatmap { display:block; width:100%; height:auto; }
+.heatmap-province { cursor:pointer; transition:fill .15s; }
+.heatmap-province:hover,.heatmap-province:focus,.heatmap-selected { stroke:#e5bc49; stroke-width:2.5; outline:none; filter:brightness(1.08); }
+.heatmap-province-label { font:600 12px 'Microsoft YaHei',sans-serif; fill:#203c2a; stroke:#fffefa; stroke-width:2px; paint-order:stroke; pointer-events:none; }
+.heatmap-hover { position:absolute; top:8px; right:8px; z-index:4; width:220px; padding:12px; background:#fffefaf5; border:1px solid #d3dfcb; border-radius:6px; box-shadow:0 4px 16px #203c2a20; font-size:12px; }
+.heatmap-hover strong { display:flex; justify-content:space-between; gap:8px; }
+.heatmap-city-counts { max-height:160px; overflow:auto; margin:8px 0; }
+.heatmap-city-counts>span { display:flex; justify-content:space-between; gap:12px; padding:4px 0; }
+.heatmap-city-counts b { font-weight:500; white-space:nowrap; }
+.heatmap-hover small { color:#748369; }
+.heatmap-legend { display:flex; align-items:center; justify-content:center; gap:4px; padding:8px 0; font-size:11px; color:#64775b; }
+.heatmap-legend i { width:20px; height:10px; }
+.heatmap-legend span { margin:0 3px; }.heatmap-legend .heatmap-scale { display:inline-flex; align-items:center; gap:3px; }.heatmap-legend { flex-wrap:wrap; }
+.heatmap-farmers { width:260px; min-width:0; max-height:560px; overflow:auto; padding:14px; border:1px solid #dce5d5; border-radius:6px; background:#fffefa; }
+.heatmap-list-heading { display:flex; align-items:center; justify-content:space-between; }
+.heatmap-list-heading h3 { margin:0; font-size:16px; }
+.heatmap-farmers label,.heatmap-farmers p { font-size:12px; }
+.heatmap-farmers select { width:100%; margin:6px 0 0; }
+.heatmap-farmer { display:flex; gap:10px; align-items:center; width:100%; border:0; border-bottom:1px solid #e6ecdf; border-radius:0; padding:12px 0; background:transparent; text-align:left; }
+.heatmap-farmer>span:nth-child(2) { flex:1; min-width:0; }
+.heatmap-farmer strong,.heatmap-farmer small { display:block; overflow-wrap:anywhere; }
+.heatmap-farmer strong { font-size:13px; }.heatmap-farmer small { font-size:11px; color:#78866d; margin-top:4px; }
+.heatmap-panel .heatmap-enlarge { font-size:12px; padding:5px 10px; margin-left:auto; }
+.heatmap-panel:not(.expanded-map) .heatmap-layout { flex-direction:column; }
+.heatmap-panel:not(.expanded-map) .heatmap-farmers { width:100%; max-height:300px; box-sizing:border-box; }
+.expanded-map .heatmap-chart { display:flex; flex-direction:column; }
+.expanded-map .map-viewport { min-height:0; }
+@media(max-width:760px) { .expanded-map .heatmap-layout { flex-direction:column; overflow:auto; }.expanded-map .heatmap-farmers { width:auto; max-height:280px; flex-shrink:0; }.expanded-map .heatmap-chart { flex:none; } }
 </style>

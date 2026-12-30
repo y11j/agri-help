@@ -419,6 +419,20 @@ class WorkflowTest {
   products.updateStatus(params("id",candidate,"status","WITHDRAWN"));
   assertFalse(recommendations.rank(buyer,"recommended").containsKey(candidate));
  }
+ @Test void mapFarmerDirectoryFiltersRegionsAndHidesPrivateFields() throws Exception {
+  db.update("INSERT INTO marketplace_profiles(user_id,tags,city_code) VALUES (?,?,?)",id(farmer,"id"),"苹果","440100");
+  db.update("INSERT INTO marketplace_profiles(user_id,tags,city_code) VALUES (?,?,?)",id(other,"id"),"土豆","440000");
+  mvc.perform(get("/api/market/farmers").param("province","44").param("city","440100"))
+   .andExpect(status().isOk()).andExpect(jsonPath("$.items[?(@.id == "+farmer.get("id")+")]").isNotEmpty())
+   .andExpect(jsonPath("$.items[0].phone").doesNotExist()).andExpect(jsonPath("$.items[0].password").doesNotExist());
+  mvc.perform(get("/api/market/farmers").param("province","44").param("city","440000"))
+   .andExpect(jsonPath("$.items[?(@.id == "+other.get("id")+")]").isNotEmpty());
+  db.update("UPDATE users SET enabled=0 WHERE id=?",id(other,"id"));
+  mvc.perform(get("/api/market/farmers").param("province","44").param("city","440000"))
+   .andExpect(jsonPath("$.items[?(@.id == "+other.get("id")+")]").isEmpty());
+  mvc.perform(get("/api/market/farmers").param("province","44").param("city","110100")).andExpect(status().isBadRequest());
+  mvc.perform(get("/api/market/farmers").param("province","44").param("page","0")).andExpect(status().isBadRequest());
+ }
  @Test void independentMarketTagsCombineWithNameSearchAndPriceSort() throws Exception {
   String group="标签"+UUID.randomUUID();
   var current=product();current.put("name",group+"草莓苹果橙西瓜葡萄桃枇杷");current.put("price",2);long fresh=create(current);review(fresh,"APPROVED");
