@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import HomeIcon from './HomeIcon.vue';
-const props=defineProps({product:Object,showPeriod:Boolean,showQuantity:Boolean,showNumber:Boolean,compact:Boolean,selectableImage:Boolean,showOwner:{type:Boolean,default:true}});
+const props=defineProps({product:Object,showPeriod:Boolean,showQuantity:Boolean,showNumber:Boolean,compact:Boolean,nameOnly:Boolean,selectableImage:Boolean,showOwner:{type:Boolean,default:true}});
 defineEmits(['select']);
 const broken=ref('');
 const image=computed(()=>props.product.product_image ?? props.product.image);
@@ -25,8 +25,8 @@ const productId=computed(()=>props.product.product_id ?? props.product.id);
     </template>
     <span v-else class="identity-copy">
       <strong>{{ product.product_name ?? product.name }}</strong>
-      <span class="identity-meta"><span v-if="product.product_origin || product.origin">{{ product.product_origin ?? product.origin }}</span><span v-if="price!=null">¥{{ Number(price).toFixed(2) }}/{{ product.unit }}</span></span>
-      <span v-if="showOwner && (product.owner_name || product.farmer_name)" class="identity-meta">{{ product.owner_name || product.farmer_name }}</span>
+      <span v-if="!nameOnly" class="identity-meta"><span v-if="product.product_origin || product.origin">{{ product.product_origin ?? product.origin }}</span><span v-if="price!=null">¥{{ Number(price).toFixed(2) }}/{{ product.unit }}</span></span>
+      <span v-if="!nameOnly && showOwner && (product.owner_name || product.farmer_name)" class="identity-meta">{{ product.owner_name || product.farmer_name }}</span>
       <span v-if="showPeriod && product.supply_start" class="identity-meta">{{ product.supply_start }} — {{ product.supply_date }}</span>
       <span v-if="showQuantity && product.quantity!=null" class="identity-meta">剩余 {{ product.quantity }}{{ product.unit }}</span>
       <span v-if="showNumber" class="identity-meta">商品 #{{ productId }}</span>

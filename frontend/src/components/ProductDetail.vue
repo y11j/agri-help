@@ -35,9 +35,6 @@ const phone=computed(()=>{
           <button type="button" class="product-detail-farmer-link" @click="$emit('farmer',detail.owner_id)"><UserAvatar :src="detail.owner_avatar"/><span>{{ detail.owner_name }}</span></button>
           <div class="product-detail-phone"><span>{{ phone }}</span><button v-if="detail.phone" type="button" class="text-btn" :aria-expanded="phoneVisible" @click="phoneVisible=!phoneVisible">{{ phoneVisible ? '收起电话' : '查看电话' }}</button></div>
         </div>
-        <details v-if="detail.reviews?.length" class="product-detail-reviews"><summary>审核记录（{{ detail.reviews.length }}）</summary>
-          <div v-for="(review,index) in detail.reviews" :key="review.id ?? index"><strong>{{ statusName(review.result) }}</strong><span>{{ review.admin_name }}</span><p>{{ review.comment || '无补充意见' }}</p><time>{{ String(review.created_at || '').replace('T',' ').slice(0,19) }}</time></div>
-        </details>
       </div>
     </div>
     <footer class="product-detail-footer"><div class="product-detail-favorite"><slot name="favorite"/></div><div class="product-detail-operations"><slot/></div></footer>
@@ -75,11 +72,6 @@ const phone=computed(()=>{
 .product-detail-farmer-link span { overflow-wrap:anywhere; }
 .product-detail-phone { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; }
 .product-detail-phone button { padding:0; border:0; font-size:12px; text-decoration:underline; }
-.product-detail-reviews { margin-top:15px; font-size:12px; color:#6c7b62; }
-.product-detail-reviews summary { cursor:pointer; }
-.product-detail-reviews > div { padding:10px 0; border-bottom:1px solid var(--line); }
-.product-detail-reviews strong { margin-right:10px; }
-.product-detail-reviews p { margin:4px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .product-detail-footer { display:flex; align-items:center; justify-content:space-between; gap:12px; border-top:1px solid var(--line); margin-top:24px; padding-top:18px; }
 .product-detail-operations { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:10px; }
 .product-detail-footer button { font-size:13px; padding:9px 17px; }

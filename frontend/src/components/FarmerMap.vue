@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, useId } from 'vue';
 import { api } from '../api.js';
-import { cities, provinces, cityName } from '../regions.js';
+import { provinces } from '../regions.js';
 import UserAvatar from './UserAvatar.vue';
 const props = defineProps({ expanded:Boolean });
 const emit = defineEmits(['farmer']);
@@ -40,7 +40,7 @@ function wheelZoom(event){if(props.expanded){event.preventDefault();changeZoom(e
 
 const width=740, height=673;
 const outline=ref([]), rows=ref([]), failed=ref(false), loading=ref(true);
-const hovered=ref(''), selected=ref(''), selectedCity=ref('');
+const hovered=ref(''), selected=ref('');
 const farmers=ref([]), total=ref(0), page=ref(1), listLoading=ref(false), listError=ref('');
 let request=0;
 // The bundled outline preserves the national administrative-code order; the last entry is the maritime boundary.
@@ -76,25 +76,17 @@ const mapData=computed(()=>{
 });
 const hoverRegion=computed(()=>mapData.value.find(p=>p.code && p.code===hovered.value));
 const currentRegion=computed(()=>mapData.value.find(p=>p.code && p.code===selected.value));
-function cityCounts(code) {
- const counts=new Map(rows.value.map(row=>[row.city_code,row.count]));
- const result=cities.filter(city=>city.code.startsWith(code)).map(city=>({...city,count:counts.get(city.code)||0}));
- const provinceCode=code+'0000';
- if(counts.get(provinceCode) && !result.some(city=>city.code===provinceCode))result.unshift({code:provinceCode,name:'仅登记省份',count:counts.get(provinceCode)});
- return result.sort((a,b)=>b.count-a.count||a.code.localeCompare(b.code));
-}
 async function loadFarmers(more=false) {
  const token=++request;listLoading.value=true;listError.value='';
  const next=more?page.value+1:1;
  try {
-  const result=await api('/market/farmers?'+new URLSearchParams({province:selected.value,city:selectedCity.value,page:next}));
+  const result=await api('/market/farmers?'+new URLSearchParams({province:selected.value,page:next}));
   if(token!==request)return;
   farmers.value=more?[...farmers.value,...result.items]:result.items;total.value=result.total;page.value=next;
  }catch(error){if(token===request)listError.value=error.message;}
  finally {if(token===request)listLoading.value=false;}
 }
-function chooseProvince(code) {selected.value=code;selectedCity.value='';farmers.value=[];total.value=0;loadFarmers();}
-function chooseCity(code) {selectedCity.value=code;farmers.value=[];total.value=0;loadFarmers();}
+function chooseProvince(code) {selected.value=code;farmers.value=[];total.value=0;loadFarmers();}
 function visitFarmer(id) {if(viewerOpen.value)closeViewer();emit('farmer',id);}
 async function refresh(){failed.value=false;try{rows.value=await api('/market/distribution');}catch{failed.value=true;}finally{loading.value=false;}}
 onMounted(async()=>{
@@ -131,8 +123,6 @@ onUnmounted(()=>{request++;if(viewerOpen.value)afterClose();window.removeEventLi
     </div>
     <div v-if="hoverRegion" class="heatmap-hover" @mouseenter="hovered=hoverRegion.code">
      <strong>{{ hoverRegion.name }} <span>{{ hoverRegion.count }} 户</span></strong>
-     <div class="heatmap-city-counts"><span v-for="city in cityCounts(hoverRegion.code)" :key="city.code">{{ city.name }}<b>{{ city.count }} 户</b></span></div>
-     <small>点击省份查看农户列表</small>
     </div>
     <div class="heatmap-legend"><span>农户数量</span><span v-for="(color,index) in palette" :key="color" class="heatmap-scale"><i :style="{background:color}"></i>{{ ['0','1','2–5','6–10','11–20','21+'][index] }}</span></div>
     <p v-if="failed" role="alert">地图数据暂时无法读取。<button type="button" @click="refresh">重试</button></p>
@@ -140,12 +130,11 @@ onUnmounted(()=>{request++;if(viewerOpen.value)afterClose();window.removeEventLi
    </div>
    <aside v-if="selected" class="heatmap-farmers" aria-label="地区农户列表" aria-live="polite">
     <div class="heatmap-list-heading"><h3>{{ currentRegion?.name }}</h3><button type="button" aria-label="关闭农户列表" @click="selected='';request++">×</button></div>
-    <label>城市<select :value="selectedCity" @change="chooseCity($event.target.value)"><option value="">全部城市</option><option v-for="city in cityCounts(selected)" :key="city.code" :value="city.code">{{ city.name }}（{{ city.count }}户）</option></select></label>
     <p>{{ listLoading ? '正在读取…' : '共 '+total+' 位农户' }}</p>
     <p v-if="listError" role="alert">{{ listError }} <button type="button" @click="loadFarmers()">重试</button></p>
     <p v-else-if="!listLoading && !farmers.length">该地区暂无登记农户</p>
     <button v-for="farmer in farmers" :key="farmer.id" type="button" class="heatmap-farmer" @click="visitFarmer(farmer.id)">
-     <UserAvatar :src="farmer.avatar"/><span><strong>{{ farmer.name }}</strong><small>{{ cityName(farmer.city_code) }}</small><small>{{ farmer.tags || '暂未填写作物' }}</small></span><span aria-hidden="true">›</span>
+     <UserAvatar :src="farmer.avatar"/><span><strong>{{ farmer.name }}</strong><small>{{ farmer.tags || '暂未填写作物' }}</small></span><span aria-hidden="true">›</span>
     </button>
     <button v-if="farmers.length<total" type="button" :disabled="listLoading" @click="loadFarmers(true)">加载更多</button>
    </aside>
@@ -194,9 +183,6 @@ onUnmounted(()=>{request++;if(viewerOpen.value)afterClose();window.removeEventLi
 .heatmap-province-label { font:600 12px 'Microsoft YaHei',sans-serif; fill:#203c2a; stroke:#fffefa; stroke-width:2px; paint-order:stroke; pointer-events:none; }
 .heatmap-hover { position:absolute; top:8px; right:8px; z-index:4; width:220px; padding:12px; background:#fffefaf5; border:1px solid #d3dfcb; border-radius:6px; box-shadow:0 4px 16px #203c2a20; font-size:12px; }
 .heatmap-hover strong { display:flex; justify-content:space-between; gap:8px; }
-.heatmap-city-counts { max-height:160px; overflow:auto; margin:8px 0; }
-.heatmap-city-counts>span { display:flex; justify-content:space-between; gap:12px; padding:4px 0; }
-.heatmap-city-counts b { font-weight:500; white-space:nowrap; }
 .heatmap-hover small { color:#748369; }
 .heatmap-legend { display:flex; align-items:center; justify-content:center; gap:4px; padding:8px 0; font-size:11px; color:#64775b; }
 .heatmap-legend i { width:20px; height:10px; }
@@ -204,8 +190,7 @@ onUnmounted(()=>{request++;if(viewerOpen.value)afterClose();window.removeEventLi
 .heatmap-farmers { width:260px; min-width:0; max-height:560px; overflow:auto; padding:14px; border:1px solid #dce5d5; border-radius:6px; background:#fffefa; }
 .heatmap-list-heading { display:flex; align-items:center; justify-content:space-between; }
 .heatmap-list-heading h3 { margin:0; font-size:16px; }
-.heatmap-farmers label,.heatmap-farmers p { font-size:12px; }
-.heatmap-farmers select { width:100%; margin:6px 0 0; }
+.heatmap-farmers p { font-size:12px; }
 .heatmap-farmer { display:flex; gap:10px; align-items:center; width:100%; border:0; border-bottom:1px solid #e6ecdf; border-radius:0; padding:12px 0; background:transparent; text-align:left; }
 .heatmap-farmer>span:nth-child(2) { flex:1; min-width:0; }
 .heatmap-farmer strong,.heatmap-farmer small { display:block; overflow-wrap:anywhere; }

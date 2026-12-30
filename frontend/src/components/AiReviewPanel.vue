@@ -8,6 +8,13 @@ const expanded=ref(false);
 const emit = defineEmits(['changed']);
 const status = ref(null), error = ref(''), busy = ref(false), message = ref(''), filter = ref('ALL');
 const selected = ref(null), detail = ref(null), reviewRequest = ref(null);
+const feedback = ref(null);
+let feedbackTimer;
+function notify(text, failed = false) {
+  clearTimeout(feedbackTimer);
+  feedback.value = { text, failed };
+  feedbackTimer = setTimeout(() => { feedback.value = null; }, 6000);
+}
 const labels = { QUEUED: '等待AI审核', PROCESSING: 'AI审核中', APPROVED: 'AI已通过', REJECTED: 'AI已驳回', HUMAN: '待人工复查', STALE: '已失效' };
 const decisions = { APPROVE: '建议通过', REJECT: '建议驳回', HUMAN: '建议人工复查', ERROR: '分析未完成' };
 const fields = { name: '名称', category: '分类', origin: '产地', quantity: '数量', unit: '单位', price: '单价（元）', reason: '滞销说明', supply_start: '供应开始', supply_date: '供应截止', deadline: '采购截止', description: '采购说明', delivery_region: '收货地区' };
@@ -40,14 +47,19 @@ async function refresh() {
 async function mutate(work) {
   if (busy.value) return;
   busy.value = true; message.value = ''; error.value = '';
-  try { await work(); await refresh(); }
-  catch (failure) { error.value = failure.message; }
+  try { await work(); if (message.value) notify(message.value); await refresh(); }
+  catch (failure) { error.value = failure.message; notify(failure.message, true); }
   finally { busy.value = false; }
 }
 function queue() {
   return mutate(async () => {
     const result = await api(route('/queue'), 'POST');
-    message.value = result.count ? '已加入 ' + result.count + ' 条审核任务' : '暂无可加入的内容；已分析的内容可逐条重新分析';
+    if (result.count) message.value = '已加入 ' + result.count + ' 条AI审核任务，审核进度将自动更新。';
+    else if (status.value?.summary?.human > 0)
+      message.value = '没有尚未分析的待审内容。需人工复查的内容已分析过，请展开“最近审核记录”，点击对应内容的“重新分析”。';
+    else if (status.value?.summary?.queued > 0 || status.value?.summary?.processing > 0)
+      message.value = '没有新的待审内容可加入，现有任务正在排队或分析中，请等待结果。';
+    else message.value = '暂无可加入AI审核的内容，已处理的内容不会重复加入。';
   });
 }
 function retry(item) {
@@ -83,7 +95,7 @@ watch(() => props.kind, () => {
 });
 defineExpose({ refresh });
 onMounted(() => { refresh(); timer = setInterval(() => { if (!document.hidden) refresh(); }, 5000); });
-onUnmounted(() => { disposed = true; generation++; clearInterval(timer); });
+onUnmounted(() => { disposed = true; generation++; clearInterval(timer); clearTimeout(feedbackTimer); });
 </script>
 
 <template>
@@ -93,7 +105,6 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); });
       <span>{{ !status ? '读取中…' : status.ready ? status.model + ' · 已启用' : !status.configured ? '未配置Key' : '未启用' }}</span>
       <InfoTip label="AI审核规则" text="信息明确合格、图片已核对且置信度达标才自动通过；建议驳回、不确定、低置信度或接口异常均由管理员复核。人工处理后原AI任务立即失效。历史结果按当时规则生成，调整门槛后需重新分析，不会自动改变旧审核决定。"/>
       <button v-if="!compact || expanded" type="button" class="outline small" :disabled="busy || !status?.ready" @click="queue">{{ busy ? '处理中…' : 'AI审核待审内容' }}</button>
-      <button v-if="!compact || expanded" type="button" class="text-btn" @click="refresh">刷新</button>
       <button v-if="compact" type="button" class="text-btn ai-panel-toggle" :aria-expanded="expanded" @click="expanded=!expanded">{{ expanded ? '收起审核面板' : '展开审核面板' }}</button>
     </div>
     <div v-show="!compact || expanded" class="ai-review-body">
@@ -147,7 +158,18 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); });
       :anchor="reviewRequest.anchor" placement="overlap"
       :initial-comment="reviewRequest.item.decision && reviewRequest.item.decision !== 'ERROR' ? reviewRequest.item.reason : ''" :submit="submitReview" @cancel="reviewRequest=null" @complete="reviewCompleted"/>
   </section>
+  <Teleport to="body">
+    <div v-if="feedback" class="ai-feedback-toast" :class="{'is-error':feedback.failed}" role="status" aria-live="polite">
+      <span>{{ feedback.text }}</span><button type="button" aria-label="关闭提示" @click="feedback=null">×</button>
+    </div>
+  </Teleport>
 </template>
+
+<style scoped>
+.ai-feedback-toast { position:fixed; top:24px; left:50%; transform:translateX(-50%); z-index:10000; display:flex; align-items:start; gap:16px; width:max-content; max-width:min(600px,calc(100vw - 32px)); box-sizing:border-box; padding:16px 20px; border:1px solid #cadbc4; border-radius:8px; background:#f4f9ef; color:#234b36; box-shadow:0 6px 24px #20372b25; font-size:14px; line-height:1.65; }
+.ai-feedback-toast.is-error { background:#fff5f1; border-color:#e3c7bf; color:#9b3e32; }
+.ai-feedback-toast button { border:0; background:transparent; color:inherit; font-size:20px; padding:0; line-height:1.2; }
+</style>
 
 <style scoped>
 .ai-review-panel { margin:0 0 18px; padding:16px; border:1px solid #dce5da; border-radius:4px; background:#fffefa; color:#34543d; font-size:13px; }

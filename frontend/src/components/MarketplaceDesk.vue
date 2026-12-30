@@ -1,6 +1,9 @@
 <script setup>
+import { requestConfirmation } from '../confirmation.js';
 import UserAvatar from './UserAvatar.vue';
 import RegionSelect from './RegionSelect.vue';
+import ChineseDateInput from './ChineseDateInput.vue';
+import DemandReviewRow from './DemandReviewRow.vue';
 import InfoTip from './InfoTip.vue';
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue';
 import PageHeading from './PageHeading.vue';
@@ -23,6 +26,9 @@ const crop = () => '🌱';
 const supplyStatus = () => '正在供应';
 const emit = defineEmits(['chat', 'product', 'application', 'unread', 'farmer']);
 const scope = ref(props.page === 'demandReview' ? 'review' : props.context?.own ? 'mine' : 'public');
+const reviewForm = ref({ keyword:'', region:'', since:'', status:'' });
+const reviewFilters = ref({ keyword:'', region:'', since:'', status:'' });
+const reviewCategory = ref(0);
 const entries = ref([]);
 const inboxTotal = ref(0);
 const unreadOnly = ref(false);
@@ -30,7 +36,7 @@ const inboxEntries = computed(() => unreadOnly.value ? entries.value.filter(item
 const thread = ref(null);
 let disposed=false,collectionRequest=0,farmerRequest=0,peersRequest=0;
 const notificationDemandId=ref(null);
-const collectionKey=()=>JSON.stringify([props.page,scope.value,props.keyword || props.context?.keyword || '',props.user?.id]);
+const collectionKey=()=>JSON.stringify([props.page,scope.value,props.keyword || props.context?.keyword || '',props.user?.id,scope.value==='review' ? reviewFilters.value : null,reviewCategory.value]);
 const notificationIcons = { CHAT: '☏', PRODUCT: '▱', DEMAND: '▤', APPLICATION: '▣' };
 
 const error = ref('');
@@ -53,7 +59,7 @@ async function editDemand(demand) {
   });
 }
 async function closeDemand(demand) {
-  if (!confirm('关闭“'+demand.name+'”后不再公开，也不能修改。已有私聊和订单将保留。确认关闭？')) return;
+  if (!(await requestConfirmation('关闭“'+demand.name+'”后不再公开，也不能修改。已有私聊和订单将保留。确认关闭？'))) return;
   await action(async () => {
     await api('/demands/'+demand.id+'/close','POST');
     if (demandForm.value.id===demand.id) {demandOpen.value=false;demandForm.value=blankDemand();}
@@ -187,13 +193,33 @@ async function action(operation) {
 
 async function listDemands(more = false) {
   const request=++collectionRequest,key=collectionKey();
-  const query = new URLSearchParams({ scope: scope.value, keyword: props.keyword || props.context?.keyword || '' });
+  const query = demandQuery();
   if (more) query.set('before', entries.value.at(-1).id);
   const result = await api('/demands?' + query);
   if(disposed || request!==collectionRequest || key!==collectionKey())return;
   entries.value = more ? [...entries.value, ...result] : result;
   hasMore.value = result.length === 30;
 }
+
+function demandQuery() {
+  const query=new URLSearchParams({scope:scope.value,keyword:scope.value==='review' ? reviewFilters.value.keyword : props.keyword || props.context?.keyword || ''});
+  if(scope.value==='review'){
+    if(reviewCategory.value)query.set('category_id',reviewCategory.value);
+    if(reviewFilters.value.region)query.set('delivery_region',reviewFilters.value.region);
+    if(reviewFilters.value.since)query.set('since',reviewFilters.value.since);
+    if(reviewFilters.value.status)query.set('status',reviewFilters.value.status);
+  }
+  return query;
+}
+function searchReviewDemands() {
+  reviewFilters.value={keyword:reviewForm.value.keyword.trim(),region:reviewForm.value.region.trim(),since:reviewForm.value.since,status:reviewForm.value.status};
+  action(() => listDemands());
+}
+function resetReviewDemands() {
+  reviewForm.value={keyword:'',region:'',since:'',status:''};reviewFilters.value={...reviewForm.value};reviewCategory.value=0;
+  action(() => listDemands());
+}
+function chooseReviewCategory(id) { reviewCategory.value=id;action(() => listDemands()); }
 
 watch(() => props.keyword, () => {
   if (props.page === 'demands') listDemands().catch(failure=>error.value=failure.message);
@@ -202,7 +228,7 @@ watch(() => props.keyword, () => {
 async function submitDemand() {
   await action(async () => {
     const id=demandForm.value.id;
-    if(id && !confirm('保存后需求将重新审核，审核通过前不公开。确认提交？'))return;
+    if(id && !(await requestConfirmation('保存后需求将重新审核，审核通过前不公开。确认提交？')))return;
     await api('/demands'+(id?'/'+id:''), id?'PUT':'POST', demandForm.value);
     demandOpen.value = false;
     demandForm.value = blankDemand();
@@ -212,7 +238,7 @@ async function submitDemand() {
 }
 
 function review(demand, result, event) {
-  if (!busy.value) reviewRequest.value = { demand, result, anchor:event?.currentTarget.closest('.demand-review-note') };
+  if (!busy.value) reviewRequest.value = { demand, result, anchor:event?.currentTarget.closest('.audit-demand, .demand-review-note') };
 }
 async function submitReview(comment) {
   const { demand, result } = reviewRequest.value;
@@ -355,7 +381,7 @@ async function refreshCollection(inbox) {
   const items=[];
   let cursor=null,lastSize=0,unread=0;
   for(let page=0;page<pages;page++){
-    const query=inbox ? new URLSearchParams() : new URLSearchParams({scope:scope.value,keyword:props.keyword || props.context?.keyword || ''});
+    const query=inbox ? new URLSearchParams() : demandQuery();
     if(cursor)query.set('before',cursor);
     const result=await api((inbox?'/inbox':'/demands')+'?'+query);
     if(disposed || request!==collectionRequest || key!==collectionKey())return;
@@ -439,7 +465,35 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
           <button v-if="!embedded && context?.own && page === 'demands' && user?.role === 'BUYER'" type="button" class="primary" :disabled="busy" @click="newDemand">{{ demandOpen && !demandForm.id ? '收起表单' : '＋ 发布采购需求' }}</button>
         </div>
       </div>
-      <AiReviewPanel v-if="page==='demandReview'" kind="DEMAND" @changed="action(() => listDemands())"/>
+      <section v-if="page==='demandReview'" class="subpage-panel demand-review-catalog" aria-label="采购需求审核">
+        <form class="supply-search" role="search" @submit.prevent="searchReviewDemands">
+          <div class="supply-search-main"><span class="search-icon" aria-hidden="true"></span>
+            <input v-model="reviewForm.keyword" aria-label="搜索采购需求名称" placeholder="搜索采购需求名称" maxlength="100"></div>
+          <div class="supply-search-filters">
+            <RegionSelect v-model="reviewForm.region" label="收货地区" placeholder="收货地区"/>
+            <ChineseDateInput v-model="reviewForm.since"/>
+            <select v-model="reviewForm.status" aria-label="需求状态">
+              <option value="">全部状态</option><option value="PENDING">待审核</option>
+              <option value="APPROVED">采购中</option><option value="REJECTED">已驳回</option><option value="CLOSED">已关闭</option>
+            </select>
+          </div>
+          <button class="primary" type="submit" :disabled="busy">搜索</button>
+          <button class="text-btn" type="button" :disabled="busy" @click="resetReviewDemands">重置</button>
+        </form>
+        <div class="category-tabs">
+          <button type="button" :class="{selected:!reviewCategory}" :disabled="busy" @click="chooseReviewCategory(0)">全部农产品</button>
+          <button v-for="category in categories" :key="category.id" type="button" :class="{selected:reviewCategory===category.id}" :disabled="busy" @click="chooseReviewCategory(category.id)">{{ category.name }}</button>
+          <span class="review-pending-count" role="status">已加载 <strong>{{ entries.length }}</strong> 条</span>
+        </div>
+        <AiReviewPanel compact kind="DEMAND" @changed="action(() => listDemands())"/>
+        <div class="demand-review-list">
+          <DemandReviewRow v-for="demand in entries" :key="demand.id" :demand="demand" :date-time="dateTime" :busy="busy"
+            :expanded="expandedDemands.has(demand.id)" @toggle="toggleDemand" @review="review"/>
+        </div>
+        <div v-if="!entries.length" class="subpage-empty"><strong>{{ busy ? '正在读取需求…' : '暂无符合条件的待审需求' }}</strong></div>
+        <button v-if="hasMore" type="button" class="outline subpage-more" :disabled="busy" @click="action(() => listDemands(true))">加载更多</button>
+      </section>
+      <template v-else>
       <form v-if="!embedded && context?.own && demandOpen" ref="demandEditor" class="subpage-panel demand-editor" @submit.prevent="submitDemand">
         <h2>{{ demandForm.id ? '修改采购需求' : '发布采购需求' }}</h2>
         <InfoTip label="需求审核规则" :text="demandForm.id ? '修改后重新审核，审核通过前不公开。' : '填写所需农产和收货地区，审核通过后农户可以联系你。'"/>
@@ -483,7 +537,7 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
             <button type="button" class="outline" :disabled="busy" @click="editDemand(demand)">{{ demand.status==='REJECTED' ? '修改后重提' : '修改需求' }}</button>
             <button type="button" class="text-btn" :disabled="busy" @click="closeDemand(demand)">关闭需求</button>
           </div>
-          <div v-if="demand.review_comment && scope !== 'public'" class="demand-review-note">
+          <div v-if="user?.role === 'ADMIN' && demand.review_comment && scope !== 'public'" class="demand-review-note">
             <strong>审核意见</strong><p class="preserve">{{ demand.review_comment }}</p>
           </div>
           <div v-if="user?.role === 'ADMIN' && demand.status === 'PENDING'" class="demand-review-note">
@@ -496,6 +550,7 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
       </div>
       <div v-if="!entries.length" class="subpage-empty"><strong>{{ busy ? '正在读取需求…' : '暂无采购需求' }}</strong></div>
       <button v-if="hasMore" class="outline subpage-more" :disabled="busy" @click="action(() => listDemands(true))">加载更多</button>
+      </template>
     </template>
 
     <template v-else-if="page === 'inbox'">
@@ -701,6 +756,10 @@ const demandStatus = { PENDING: '待审核', APPROVED: '采购中', REJECTED: '�
 .post-image-gallery.single-image img { aspect-ratio:auto; max-height:520px; object-fit:contain; object-position:left center; }
 @media(max-width:480px){.post-image-gallery { gap:8px; }.post-image-preview { width:80px; height:80px; }}
 .demand-grid,.embedded-desk .demand-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
+.demand-review-catalog { padding:24px; }
+.demand-review-list { display:grid; gap:12px; }
+.demand-review-catalog .category-tabs { align-items:center; }
+@media(max-width:650px) { .demand-review-catalog { padding:14px; } }
 .demand-results-count { margin:0 0 16px; font-size:13px; color:#65745e; }
 .workspace .demand-card { display:flex; flex-direction:column; min-width:0; padding:22px; border:1px solid #dce4d7; border-radius:10px; background:#fffefa; box-shadow:none; }
 .workspace .demand-card-heading h2 { margin:0; font-size:19px; line-height:1.5; overflow-wrap:anywhere; }

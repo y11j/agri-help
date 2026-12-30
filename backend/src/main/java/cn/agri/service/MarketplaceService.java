@@ -90,11 +90,12 @@ public class MarketplaceService {
                 id(actor, "id"), body,String.join(",",paths));
     }
 
-    public List<Map<String, Object>> demands(Map<String, Object> actor, String scope, long before, String keyword) {
+    public List<Map<String, Object>> demands(Map<String, Object> actor, String scope, long before, String keyword,
+                                              long categoryId, String deliveryRegion, String since, String status) {
         check(keyword.length() <= 100, "搜索词不能超过100字");
         String select = """
                 SELECT d.id,d.buyer_id,d.category_id,d.name,d.quantity,d.unit,d.deadline,d.description,d.status,d.delivery_region,d.updated_at,d.closed_at,
-                       d.created_at,u.username,u.name buyer_name,(SELECT avatar FROM marketplace_profiles WHERE user_id=u.id) buyer_avatar,c.name category_name,%s review_comment FROM marketplace_demands d
+                       d.created_at,u.username,u.name buyer_name,(SELECT avatar FROM marketplace_profiles WHERE user_id=u.id) buyer_avatar,c.name category_name,%s review_comment,%s buyer_phone FROM marketplace_demands d
                 JOIN users u ON u.id=d.buyer_id JOIN categories c ON c.id=d.category_id
                 WHERE d.id<? AND (?='' OR LOCATE(?,d.name)>0 OR LOCATE(?,d.description)>0)
                 """;
@@ -102,15 +103,22 @@ public class MarketplaceService {
         return switch (scope) {
             case "mine" -> {
                 role(actor, "BUYER");
-                yield db.queryForList(select.formatted("d.review_comment") + " AND d.buyer_id=?" + tail,
+                yield db.queryForList(select.formatted("d.review_comment", "u.phone") + " AND d.buyer_id=?" + tail,
                         before, keyword, keyword, keyword, id(actor, "id"));
             }
             case "review" -> {
                 role(actor, "ADMIN");
-                yield db.queryForList(select.formatted("d.review_comment") + " AND d.status='PENDING'" + tail,
-                        before, keyword, keyword, keyword);
+                check(categoryId >= 0 && deliveryRegion.length() <= 120 &&
+                        List.of("", "PENDING", "APPROVED", "REJECTED", "CLOSED").contains(status), "需求筛选条件无效");
+                String dateFrom = since.isBlank() ? "" : date(since).toString();
+                yield db.queryForList(select.formatted("d.review_comment", "u.phone") + """
+                         AND (?='' OR d.status=?) AND (?=0 OR d.category_id=?)
+                         AND (?='' OR LOCATE(?,d.delivery_region)>0)
+                         AND (?='' OR d.created_at>=?)
+                        """ + tail, before, keyword, keyword, keyword, status, status,
+                        categoryId, categoryId, deliveryRegion, deliveryRegion, dateFrom, dateFrom);
             }
-            default -> db.queryForList(select.formatted("''") + """
+            default -> db.queryForList(select.formatted("''", "''") + """
                     AND d.status='APPROVED' AND d.deadline>=CURRENT_DATE AND u.enabled=1 AND c.enabled=1
                     """ + tail, before, keyword, keyword, keyword);
         };

@@ -54,8 +54,12 @@ public class MarketplaceController {
     @GetMapping("/demands")
     public Object demands(@RequestParam(defaultValue="public") String scope,
                           @RequestParam(defaultValue="") String keyword,
+                          @RequestParam(defaultValue="0") long category_id,
+                          @RequestParam(defaultValue="") String delivery_region,
+                          @RequestParam(defaultValue="") String since,
+                          @RequestParam(defaultValue="") String status,
                           @RequestParam(defaultValue="9223372036854775807") long before, HttpServletRequest request) {
-        return market.demands(session.get(request, false), scope, before, keyword);
+        return market.demands(session.get(request, false), scope, before, keyword, category_id, delivery_region, since, status);
     }
 
     @PostMapping("/demands")

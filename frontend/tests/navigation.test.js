@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildMarketQuery } from '../src/market-filters.js';
 import { createNavigation } from '../src/navigation.js';
+import { requestConfirmation, finishConfirmation, confirmation } from '../src/confirmation.js';
 import { liveRefreshMethods } from '../src/live-refresh.js';
 
 function browserHistory() {
@@ -33,7 +34,7 @@ function app() {
     .replace(/^import .*;\r?$/gm, '')
     .replace(/components:\{[^\n]+\},/, 'components:{},')
     .replace('export default', 'return');
-  const options = new Function('api', 'createNavigation', 'buildMarketQuery', 'liveRefreshMethods', source)(async () => [], createNavigation, buildMarketQuery, liveRefreshMethods);
+  const options = new Function('api', 'createNavigation', 'buildMarketQuery', 'liveRefreshMethods', 'requestConfirmation', source)(async () => [], createNavigation, buildMarketQuery, liveRefreshMethods, requestConfirmation);
   const instance = { ...options.data(), $refs: {}, user: { id: 3, role: 'BUYER' } };
   for (const [name, method] of Object.entries(options.methods)) instance[name] = method.bind(instance);
   const browser = browserHistory();
@@ -216,4 +217,34 @@ test('market search submits the current name and clearing it removes the stale n
   instance.keyword='  ';
   await instance.applyMarketFilters();
   assert.equal(requests[1].name,undefined);
+});
+
+
+test('site confirmation cancellation never submits; approval updates the originally selected product', async () => {
+  const { instance } = app();
+  const requests = [];
+  instance.api = async (...args) => { requests.push(args); return {}; };
+  instance.loadProducts = async () => {};
+  instance.toast = () => {};
+  instance.detail = { id: 42 };
+  const canceled = instance.setProductStatus('WITHDRAWN');
+  assert.match(confirmation.value.message, /撤回/);
+  assert.equal(requests.length, 0);
+  finishConfirmation(false);
+  await canceled;
+  assert.equal(requests.length, 0);
+  const accepted = instance.setProductStatus('WITHDRAWN');
+  instance.detail = { id: 99 };
+  finishConfirmation(true);
+  await accepted;
+  assert.deepEqual(requests, [['/products/42/status', 'POST', { status: 'WITHDRAWN' }]]);
+  assert.equal(confirmation.value, null);
+});
+
+test('duplicate confirmation requests do not replace the pending action', async () => {
+  const first = requestConfirmation('确认撤回？');
+  assert.equal(await requestConfirmation('其他操作'), false);
+  assert.equal(confirmation.value.message, '确认撤回？');
+  finishConfirmation(false);
+  assert.equal(await first, false);
 });
